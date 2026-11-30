@@ -513,3 +513,66 @@ func TestSnapshotsCopiesAndTheWatchedFolder(t *testing.T) {
 		t.Errorf("the pick stayed: %+v", picks)
 	}
 }
+
+func TestFavouritesOfTwoProvidersStayStarred(t *testing.T) {
+	ctx := context.Background()
+	v := setup(t)
+	v.e.Providers["files"] = &files.Files{Store: v.e.Store}
+	v.fake.Liked = []map[string]any{{"added_at": "2026-01-02T03:04:05Z", "track": spotifytest.Track("t1", "One", 200, "Artist")}}
+	_ = v.e.Store.SetPicks(ctx, "anna", "spotify", map[string]string{store.Favourites: "Favourites"})
+	_, tracks, _ := files.Parse("x.m3u", strings.NewReader("#EXTINF:200,Artist - Two\na.mp3\n"))
+	_, _ = v.e.Store.SaveUpload(ctx, store.Upload{Person: "anna", Name: "Loved", Favourites: true, Tracks: tracks})
+	_ = v.e.Store.AddPick(ctx, "anna", "files", store.Favourites, "Favourites")
+	_ = v.e.SyncPerson(ctx, v.anna)
+	v.drain(t)
+	v.nd.Scan(t, v.anna.Library)
+	for range 3 {
+		if _, err := v.e.Reconcile(ctx, v.anna); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(v.nd.starred) != 2 {
+		t.Fatalf("stars %v: both providers' favourites", v.nd.starred)
+	}
+}
+
+func TestASongNobodyWantsDoesNotHoldTheQueue(t *testing.T) {
+	ctx := context.Background()
+	v := setup(t)
+	v.fake.Liked = []map[string]any{{"added_at": "2026-01-02T03:04:05Z", "track": spotifytest.Track("t1", "One", 200, "Artist")}}
+	_ = v.e.Store.SetPicks(ctx, "anna", "spotify", map[string]string{store.Favourites: "Favourites"})
+	_ = v.e.SyncPerson(ctx, v.anna)
+	song, err := v.e.Store.NextWaiting(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Unticked: the song is nobody's list's any more, and the queue is empty.
+	_ = v.e.Store.SetPicks(ctx, "anna", "spotify", map[string]string{})
+	if _, err := v.e.Store.NextWaiting(ctx); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("an unwanted song is next: %v", err)
+	}
+	// And Fetch on such a song moves it out of the way instead of returning it at once.
+	v.e.Fetch(ctx, song)
+	if s, _ := v.e.Store.Song(ctx, song.ID); !s.NextTry.After(time.Now()) {
+		t.Errorf("next try %v", s.NextTry)
+	}
+}
+
+func TestAWatchedFileThatDoesNotReadKeepsItsPlaylist(t *testing.T) {
+	ctx := context.Background()
+	v := setup(t)
+	watch := t.TempDir()
+	v.e.Config.Providers.Files = &config.Files{Watch: watch}
+	v.e.Providers["files"] = &files.Files{Store: v.e.Store}
+	_ = os.MkdirAll(filepath.Join(watch, "anna"), 0o750)
+	file := filepath.Join(watch, "anna", "Mix.m3u")
+	_ = os.WriteFile(file, []byte("#EXTINF:200,Artist - One\na.mp3\n"), 0o600)
+	_ = v.e.ScanWatched(ctx, v.anna)
+	_ = os.WriteFile(file, []byte("#EXTM3U\n"), 0o600) // half written: no songs
+	if err := v.e.ScanWatched(ctx, v.anna); err == nil {
+		t.Error("no error for a file that does not read")
+	}
+	if picks, _ := v.e.Store.Picks(ctx, "anna"); len(picks) != 1 {
+		t.Errorf("the playlist went: %+v", picks)
+	}
+}

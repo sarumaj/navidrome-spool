@@ -129,7 +129,7 @@ func (s *Store) Song(ctx context.Context, id int64) (Song, error) {
 // come, the longest waiting first.
 func (s *Store) NextWaiting(ctx context.Context) (Song, error) {
 	song, err := scanSong(s.db.QueryRowContext(ctx, `SELECT `+songColumns+` FROM songs
-		WHERE state = ? AND next_try <= ? AND EXISTS (SELECT 1 FROM wants WHERE wants.song = songs.id)
+		WHERE state = ? AND next_try <= ? AND EXISTS (SELECT 1 FROM wants JOIN picks USING (person, provider, list) WHERE wants.song = songs.id)
 		ORDER BY next_try, id LIMIT 1`, Waiting, s.now().Unix()))
 	if errors.Is(err, sql.ErrNoRows) {
 		return song, ErrNotFound
@@ -257,6 +257,14 @@ func (s *Store) SetWants(ctx context.Context, person, providerName, list string,
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM wants WHERE person = ? AND provider = ? AND list = ?`, person, providerName, list); err != nil {
 		return err
+	}
+	// A list unticked while it was read keeps no wants.
+	var picked int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM picks WHERE person = ? AND provider = ? AND list = ?`, person, providerName, list).Scan(&picked); err != nil {
+		return err
+	}
+	if picked == 0 {
+		return tx.Commit()
 	}
 	for i, id := range songs {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO wants (person, provider, list, position, song) VALUES (?, ?, ?, ?, ?)`,

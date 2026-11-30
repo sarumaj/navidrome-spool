@@ -222,8 +222,16 @@ func TestPicksAndReview(t *testing.T) {
 	if len(picks) != 2 || picks[0].List != "own" && picks[1].List != "own" {
 		t.Fatalf("only readable, known lists are picked: %+v", picks)
 	}
-	if body := e.do("GET", "/", "anna", nil).Body.String(); !strings.Contains(body, `value="own" checked`) {
+	body := e.do("GET", "/", "anna", nil).Body.String()
+	if !strings.Contains(body, `value="own" checked`) {
 		t.Errorf("the pick is not ticked")
+	}
+	// Only Favourites and own were picked: nothing else may show ticked (a template's index of a
+	// missing struct counted as true, and the next Save picked every list).
+	_ = e.post("/picks/spotify", "anna", url.Values{"list": {"own"}})
+	body = e.do("GET", "/", "anna", nil).Body.String()
+	if strings.Count(body, "checked") != 1 || !strings.Contains(body, `value="own" checked`) {
+		t.Errorf("%d boxes ticked, want 1", strings.Count(body, "checked"))
 	}
 
 	// A song waiting for review, wanted by anna only.

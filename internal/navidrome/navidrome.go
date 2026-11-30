@@ -163,7 +163,7 @@ func (c *Client) Playlists(ctx context.Context) ([]Playlist, error) {
 func (c *Client) Playlist(ctx context.Context, id string) (Playlist, error) {
 	env, err := c.call(ctx, "getPlaylist", url.Values{"id": {id}})
 	if err != nil {
-		return Playlist{}, err
+		return Playlist{}, notFound(err)
 	}
 	return env.Response.Playlist, nil
 }
