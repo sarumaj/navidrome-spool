@@ -13,11 +13,34 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
+
+// HTTPClient is the HTTP client for Navidrome's address: unix:/path for its Unix socket (no
+// proxy, the socket alone), else an ordinary one, never through a proxy.
+func HTTPClient(address string) (*http.Client, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	if path, ok := strings.CutPrefix(address, "unix:"); ok {
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", path)
+		}
+	}
+	return &http.Client{Transport: transport, Timeout: 60 * time.Second}, nil
+}
+
+// base is the address requests go to: http://navidrome for a socket.
+func (c *Client) base() string {
+	if strings.HasPrefix(c.URL, "unix:") {
+		return "http://navidrome"
+	}
+	return strings.TrimRight(c.URL, "/")
+}
 
 // Client is one person's connection to Navidrome.
 type Client struct {
@@ -80,7 +103,7 @@ func (c *Client) call(ctx context.Context, method string, params url.Values) (*e
 		form[k] = vs
 	}
 	// POST, so that a long list of song ids does not make a long address.
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.URL, "/")+"/rest/"+method,
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base()+"/rest/"+method,
 		strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err

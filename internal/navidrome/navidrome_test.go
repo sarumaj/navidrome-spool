@@ -8,10 +8,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCallsSignInAndErrors(t *testing.T) {
@@ -63,5 +65,31 @@ func TestCallsSignInAndErrors(t *testing.T) {
 	var apiErr *Error
 	if err := bad.Ping(ctx); !errors.As(err, &apiErr) || apiErr.Code != 40 {
 		t.Errorf("wrong password: %v", err)
+	}
+}
+
+func TestUnixSocket(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/nd.sock"
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/ping" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"subsonic-response":{"status":"ok"}}`)
+	}), ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(l) }()
+	defer func() { _ = srv.Close() }()
+	client, err := HTTPClient("unix:" + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{URL: "unix:" + path, User: "anna", Password: "pw", HTTP: client}
+	if err := c.Ping(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }

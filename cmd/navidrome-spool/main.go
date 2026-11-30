@@ -92,8 +92,9 @@ func listen(address string) (net.Listener, bool, error) {
 		_ = os.Remove(path) // a socket left by a previous run
 		l, err := net.Listen("unix", path)
 		if err == nil {
-			// The reverse proxy on the same host connects; nobody else needs to.
-			err = os.Chmod(path, 0o660) //nolint:gosec // group access for the reverse proxy
+			// Anyone who may enter the socket's folder may connect: the folder's owner and mode
+			// decide who that is (the reverse proxy's user alone), as with Navidrome's socket.
+			err = os.Chmod(path, 0o666) //nolint:gosec // the folder guards it
 		}
 		return l, true, err
 	}
@@ -108,7 +109,7 @@ func newEngine(c *config.Config, db *store.Store, box *secret.Box, ps map[string
 	if err != nil {
 		return nil, err
 	}
-	ndClient, err := provider.Client("")
+	ndClient, err := navidrome.HTTPClient(c.Navidrome.URL)
 	if err != nil {
 		return nil, err
 	}

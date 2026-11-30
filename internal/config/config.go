@@ -138,7 +138,8 @@ type Spotify struct {
 	ClientID string `yaml:"client_id"`
 }
 
-// Navidrome is the server the playlists and stars go to.
+// Navidrome is the server the playlists and stars go to: URL is http(s)://host[:port] or
+// unix:/path of its socket.
 type Navidrome struct {
 	URL string `yaml:"url"`
 }
@@ -329,8 +330,12 @@ func (c *Config) check() error {
 			add("people[%d].library must be an absolute folder", i)
 		}
 	}
-	if u, err := url.Parse(c.Navidrome.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		add("navidrome.url must be an http(s) address")
+	if path, ok := strings.CutPrefix(c.Navidrome.URL, "unix:"); ok {
+		if !filepath.IsAbs(path) {
+			add("navidrome.url: unix: needs the socket's absolute path")
+		}
+	} else if u, err := url.Parse(c.Navidrome.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		add("navidrome.url must be an http(s) address or unix:/path of its socket")
 	}
 	for _, src := range c.Sources {
 		if src != "youtube_music" && src != "youtube" {

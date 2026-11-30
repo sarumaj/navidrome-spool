@@ -13,7 +13,8 @@ providers:
   # Your own app at developer.spotify.com, redirect address
   # https://spool.example.org/connect/spotify/callback, each person under User Management.
   spotify: { client_id: 0123456789abcdef0123456789abcdef }
-# Navidrome as spool reaches it; each person signs in with their own account.
+# Navidrome as spool reaches it (http(s)://, or unix:/path of its socket); each person signs in
+# with their own account.
 navidrome: { url: http://navidrome:4533 }
 people:
   - name: anna
