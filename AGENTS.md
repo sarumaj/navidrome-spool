@@ -1,0 +1,43 @@
+# navidrome-spool
+
+A service that keeps people's streaming playlists and liked songs as music files in Navidrome:
+it reads them from a streaming provider, finds and downloads each song with yt-dlp, tags and
+files it into the person's library, and mirrors the playlists and stars through Navidrome's
+Subsonic API. One Go binary. The design is [docs/design.md](docs/design.md); keep it true when
+behaviour changes.
+
+## Layout
+
+- `cmd/navidrome-spool/`: the command and its subcommands.
+- `docs/`: the design.
+- `scripts/`: the release build (`dist.sh`, `publish.sh`) and CI's Mermaid check.
+
+## Rules
+
+- General, for anyone: no names of one deployment (hosts, people, domains) in code, docs or
+  examples; examples use `example.org` and the documentation addresses (`192.0.2.0/24`).
+- No token, password or cookie in logs, errors or the UI.
+- Secrets come from the environment or files, never from flags.
+- Dependencies stay minimal: the standard library where reasonable; the binary must build with
+  `CGO_ENABLED=0` (SQLite through `modernc.org/sqlite`).
+- yt-dlp and ffmpeg run with fixed argument lists, never through a shell, without secrets in
+  their environment.
+- SPDX header `// SPDX-License-Identifier: GPL-3.0-or-later` on every source file.
+- Commits are Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `test:`, `chore:`), with no
+  co-author or attribution lines; releases are tagged from them and CHANGELOG.md is written
+  with them.
+- CI's tools and images are pinned to releases (images also to digests); Renovate raises them.
+- Markdown: lines of at most 100 characters (tables and code excepted), tables aligned, diagrams
+  in Mermaid.
+
+## Checks
+
+```sh
+test -z "$(gofmt -s -l .)"
+go vet ./...
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run
+go test -race ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+npx --yes markdownlint-cli2@0.24.2 "**/*.md"
+npx --yes cspell@10.6.0 --no-progress "**/*.md"
+```
