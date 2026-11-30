@@ -65,11 +65,15 @@ func (e *Engine) worker(ctx context.Context) {
 // (so that the queue pauses after it).
 func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 	ownerName, providerName, err := e.Store.FirstWanter(ctx, song.ID)
-	if err != nil {
-		return false
-	}
 	owner, ok := e.Config.Person(ownerName)
-	if !ok {
+	if err != nil || !ok {
+		// Nobody configured wants it any more (a person removed, a list unticked meanwhile): it
+		// waits an hour instead of coming back at once and holding the queue.
+		song.NextTry = e.now().Add(time.Hour)
+		song.LastError = "no list of a configured person wants it"
+		if err := e.Store.UpdateSong(ctx, song); err != nil {
+			e.log().Error("save", "error", err)
+		}
 		return false
 	}
 	log := e.log().With("song", song.ID, "title", song.Track.Title)
@@ -176,6 +180,9 @@ func (e *Engine) proxyDown(ctx context.Context, err error) bool {
 // failed counts an attempt and waits longer each time; after max_attempts the song waits for
 // a person.
 func (e *Engine) failed(ctx context.Context, song store.Song, err error) {
+	if ctx.Err() != nil {
+		return // spool is stopping: not the song's fault
+	}
 	song.Attempts++
 	msg := "unknown"
 	if err != nil {
@@ -274,8 +281,15 @@ func (e *Engine) finish(ctx context.Context, song store.Song, owner config.Perso
 		return "", err
 	}
 	for n := 2; ; n++ {
-		if _, err := os.Stat(full); errors.Is(err, os.ErrNotExist) {
+		_, err := os.Stat(full)
+		if errors.Is(err, os.ErrNotExist) {
 			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if n > 1000 {
+			return "", fmt.Errorf("no free name for %s", rel)
 		}
 		// Another song of the same name: keep both.
 		rel = strings.TrimSuffix(library.Path(t), ".opus") + fmt.Sprintf(" (%d).opus", n)

@@ -34,6 +34,8 @@ func TestCallsSignInAndErrors(t *testing.T) {
 				return
 			}
 			_, _ = fmt.Fprint(w, `{"subsonic-response":{"status":"ok","playlist":{"id":"p1","name":"x"}}}`)
+		case "getPlaylist":
+			_, _ = fmt.Fprint(w, `{"subsonic-response":{"status":"failed","error":{"code":70,"message":"not found"}}}`)
 		case "search3":
 			_, _ = fmt.Fprint(w, `{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"s1","title":"One","duration":200,"path":"A/B/c.opus"}]}}}`)
 		default:
@@ -55,7 +57,10 @@ func TestCallsSignInAndErrors(t *testing.T) {
 	if err := c.Replace(ctx, "gone", []string{"s1"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("replace gone: %v", err)
 	}
-	if err := c.Star(ctx); err != nil || len(seen) != 4 {
+	if _, err := c.Playlist(ctx, "gone"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("getPlaylist gone: %v", err)
+	}
+	if err := c.Star(ctx); err != nil || len(seen) != 5 {
 		t.Fatalf("an empty star was sent: %v %v", seen, err)
 	}
 	if seen[2] != "createPlaylist s1,s2" {

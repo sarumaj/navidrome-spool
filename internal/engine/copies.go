@@ -98,8 +98,15 @@ func place(src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil { //nolint:gosec // read by Navidrome
 		return err
 	}
-	if _, err := os.Stat(dst); err == nil {
-		return nil // already there (taken over, or made before)
+	if have, err := os.Stat(dst); err == nil {
+		want, err := os.Stat(src)
+		if err != nil {
+			return err
+		}
+		if os.SameFile(have, want) || have.Size() == want.Size() {
+			return nil // already there (taken over, or made before)
+		}
+		return fmt.Errorf("another file is already at %s", dst)
 	}
 	if err := os.Link(src, dst); err == nil {
 		return nil
@@ -160,6 +167,8 @@ func (e *Engine) ScanWatched(ctx context.Context, person config.Person) error {
 			continue
 		}
 		name := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
+		// Seen before it is read: a file that does not read now (half copied) keeps its playlist.
+		seen[name] = true
 		f, err := os.Open(filepath.Join(dir, entry.Name())) //nolint:gosec // the operator's folder
 		if err != nil {
 			errs = errors.Join(errs, err)
@@ -171,7 +180,6 @@ func (e *Engine) ScanWatched(ctx context.Context, person config.Person) error {
 			errs = errors.Join(errs, fmt.Errorf("%s: %w", entry.Name(), err))
 			continue
 		}
-		seen[name] = true
 		favourites := strings.EqualFold(name, "favourites")
 		id, err := e.Store.SaveUpload(ctx, store.Upload{Person: person.Name, Name: name, Favourites: favourites, Tracks: tracks})
 		if err == nil {

@@ -64,6 +64,20 @@ type Engine struct {
 	mu      sync.Mutex
 	lastRun map[string]time.Time // person → their last sync
 	dirty   map[string]bool      // persons whose Navidrome needs a look
+	locks   map[string]*sync.Mutex
+}
+
+// personLock is the person's lock for their Navidrome reconcile.
+func (e *Engine) personLock(person string) *sync.Mutex {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.locks == nil {
+		e.locks = map[string]*sync.Mutex{}
+	}
+	if e.locks[person] == nil {
+		e.locks[person] = &sync.Mutex{}
+	}
+	return e.locks[person]
 }
 
 // New returns an engine; set its fields before Run.

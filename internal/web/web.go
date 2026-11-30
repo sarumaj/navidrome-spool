@@ -211,8 +211,10 @@ type providerView struct {
 	NeedsSignIn   bool
 	Account       string
 	Playlists     []provider.Playlist
-	Picked        map[string]store.Pick
-	Error         string
+	// Picked holds the person's picks by list; nil for a list not picked (a template's index of
+	// a missing key gives nil, so "if" is false: a struct value would count as true).
+	Picked map[string]*store.Pick
+	Error  string
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
@@ -231,10 +233,10 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	views := make([]providerView, 0, len(names))
 	for _, name := range names {
 		p := s.Providers[name]
-		v := providerView{Name: name, Display: p.Display(), Picked: map[string]store.Pick{}}
-		for _, pick := range picks {
-			if pick.Provider == name {
-				v.Picked[pick.List] = pick
+		v := providerView{Name: name, Display: p.Display(), Picked: map[string]*store.Pick{}}
+		for i := range picks {
+			if picks[i].Provider == name {
+				v.Picked[picks[i].List] = &picks[i]
 			}
 		}
 		_, v.Builtin = p.(provider.Builtin)

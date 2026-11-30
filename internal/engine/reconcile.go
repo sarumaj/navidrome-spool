@@ -35,8 +35,17 @@ func (e *Engine) Reconcile(ctx context.Context, person config.Person) (pending i
 	if err != nil {
 		return 0, err
 	}
+	// One reconcile per person at a time: the scheduler's and the reconciler's would make a new
+	// playlist twice.
+	lock := e.personLock(person.Name)
+	lock.Lock()
+	defer lock.Unlock()
 	var existing []navidrome.Playlist
 	var firstErr error
+	// The favourites of every provider together: starred once, so that one provider's do not
+	// take off another's.
+	favourites := map[string]int64{}
+	sawFavourites := false
 	for _, pick := range picks {
 		songs, err := e.Store.Wanted(ctx, person.Name, pick.Provider, pick.List)
 		if err != nil {
@@ -61,8 +70,9 @@ func (e *Engine) Reconcile(ctx context.Context, person config.Person) (pending i
 			idOf[id] = s.ID
 		}
 		if pick.List == store.Favourites {
-			if err := e.stars(ctx, nd, person.Name, idOf); err != nil {
-				firstErr = errors.Join(firstErr, err)
+			sawFavourites = true
+			for nid, song := range idOf {
+				favourites[nid] = song
 			}
 			continue
 		}
@@ -76,6 +86,11 @@ func (e *Engine) Reconcile(ctx context.Context, person config.Person) (pending i
 		}
 		if err := e.playlist(ctx, nd, person, pick, ids, existing); err != nil {
 			firstErr = errors.Join(firstErr, fmt.Errorf("playlist %s: %w", pick.Name, err))
+		}
+	}
+	if sawFavourites {
+		if err := e.stars(ctx, nd, person.Name, favourites); err != nil {
+			firstErr = errors.Join(firstErr, err)
 		}
 	}
 	return pending, firstErr
