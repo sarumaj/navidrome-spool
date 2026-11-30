@@ -32,7 +32,7 @@ var migrations = []string{
 		sealed BLOB NOT NULL,
 		created INTEGER NOT NULL
 	);`,
-	// Songs and what wants them (docs/design.md, Storage).
+	// Songs and what wants them.
 	`CREATE TABLE songs (
 		id INTEGER PRIMARY KEY,
 		isrc TEXT NOT NULL DEFAULT '',
@@ -118,6 +118,13 @@ var migrations = []string{
 		PRIMARY KEY (song, person)
 	);
 	ALTER TABLE uploads ADD COLUMN watched INTEGER NOT NULL DEFAULT 0;`,
+	// Each person's confirmation that they may keep copies of the music, with when and its
+	// wording's version.
+	`CREATE TABLE agreements (
+		person TEXT PRIMARY KEY,
+		version INTEGER NOT NULL,
+		accepted INTEGER NOT NULL
+	);`,
 }
 
 // ErrNotFound is returned when there is no such row.
@@ -144,6 +151,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	return s, nil
 }
+
+// DB is the database itself, for tests that set up what no method makes.
+func (s *Store) DB() *sql.DB { return s.db }
 
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }

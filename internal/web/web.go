@@ -122,6 +122,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /favourites/{provider}", s.favourites)
 	mux.HandleFunc("POST /picks/{provider}", s.setPicks)
 	mux.HandleFunc("POST /sync", s.syncNow)
+	mux.HandleFunc("POST /agree", s.agree)
+	mux.HandleFunc("GET /status.json", s.status)
 	mux.HandleFunc("GET /queue", s.queue)
 	mux.HandleFunc("POST /songs/{id}/{action}", s.songAction)
 	outer := http.NewServeMux()
@@ -139,7 +141,7 @@ func (s *Server) Handler() (http.Handler, error) {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' https:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		next.ServeHTTP(w, r)
@@ -218,9 +220,9 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request, status int, name, 
 		data = map[string]any{}
 	}
 	data["Title"], data["Nav"], data["Person"] = title, nav, person.Name
-	if counts, err := s.Store.Counts(r.Context(), person.Name); err == nil {
-		data["ReviewCount"] = counts[store.Review]
-	}
+	st := s.stats(r, person.Name)
+	data["ReviewCount"] = st.Review
+	data["QueueKey"] = st.key()
 	if msg, ok := flashes[r.URL.Query().Get("done")]; ok {
 		data["Flash"] = msg
 	}
@@ -243,6 +245,7 @@ var flashes = map[string]string{
 	"skipped":    "Skipped: spool will not fetch this song.",
 	"retry":      "spool searches for the song again.",
 	"restored":   "Restored as a playlist of its own.",
+	"agreed":     "Thank you. You can now choose what to keep.",
 }
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, message string) {

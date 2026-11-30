@@ -2,7 +2,7 @@
 
 // Package engine is spool's work: it reads each person's picked lists from their providers,
 // fetches the songs that are missing into a library, and keeps the person's Navidrome
-// playlists and stars as the lists are (docs/design.md, Architecture).
+// playlists and stars as the lists are.
 package engine
 
 import (
@@ -27,7 +27,8 @@ import (
 // Finder searches the sources and downloads (source.YtDlp).
 type Finder interface {
 	Find(ctx context.Context, sources []string, t provider.Track) ([]match.Candidate, error)
-	Download(ctx context.Context, c match.Candidate, dir string, kbps int) (string, error)
+	// Download reports the download's progress, 0 to 100, to progress as it goes.
+	Download(ctx context.Context, c match.Candidate, dir string, kbps int, progress func(float64)) (string, error)
 }
 
 // Navidrome is what the engine asks of Navidrome as one person (navidrome.Client).
@@ -72,8 +73,20 @@ type Engine struct {
 type Current struct {
 	Song    store.Song
 	Started time.Time
-	Step    string // searching, downloading, tagging
+	Step    string  // searching, downloading, tagging
+	Percent float64 // of the download, while downloading
 }
+
+func (e *Engine) setPercent(p float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.current != nil {
+		e.current.Percent = p
+	}
+}
+
+// SetFetchingForTest marks a song as being fetched (other packages' tests).
+func (e *Engine) SetFetchingForTest(song *store.Song) { e.setCurrent(song, "downloading") }
 
 // Fetching returns the song being fetched now, or nil.
 func (e *Engine) Fetching() *Current {
@@ -96,7 +109,9 @@ func (e *Engine) setCurrent(song *store.Song, step string) {
 	if e.current == nil || e.current.Song.ID != song.ID {
 		e.current = &Current{Song: *song, Started: e.now()}
 	}
-	e.current.Step = step
+	if e.current.Step != step {
+		e.current.Step, e.current.Percent = step, 0
+	}
 }
 
 // Pace is the time one song takes on average in the queue, waits included: for the queue's

@@ -2,7 +2,7 @@
 
 // Package deezer reads a public Deezer profile's playlists and favourite tracks, without a token
 // (Deezer has registered no new apps since mid-2025, so there is no sign-in): the person gives
-// their profile's number or link. Private playlists stay out of reach (docs/design.md, Deezer).
+// their profile's number or link. Private playlists stay out of reach.
 package deezer
 
 import (

@@ -162,3 +162,30 @@ func (s *Store) WatchedUploads(ctx context.Context, person string) (map[string]i
 	}
 	return out, rows.Err()
 }
+
+// AgreementVersion is the version of the confirmation's wording; a new one asks everyone again.
+const AgreementVersion = 1
+
+// Agreed says whether the person confirmed the current wording.
+func (s *Store) Agreed(ctx context.Context, person string) (bool, error) {
+	var version int
+	err := s.db.QueryRowContext(ctx, `SELECT version FROM agreements WHERE person = ?`, person).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && version >= AgreementVersion, err
+}
+
+// Agree records the person's confirmation of the current wording.
+func (s *Store) Agree(ctx context.Context, person string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO agreements (person, version, accepted) VALUES (?, ?, ?)
+		ON CONFLICT (person) DO UPDATE SET version = excluded.version, accepted = excluded.accepted`, person, AgreementVersion, s.now().Unix())
+	return err
+}
+
+// Release puts the songs held back for a person's confirmation back in line.
+func (s *Store) Release(ctx context.Context, person string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE songs SET next_try = 0, last_error = '' WHERE state = ? AND last_error = ?`,
+		Waiting, "waiting for "+person+"'s confirmation on the library page")
+	return err
+}

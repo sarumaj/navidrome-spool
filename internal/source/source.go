@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package source finds a track's audio and downloads it, through yt-dlp: YouTube Music's song
-// search and YouTube's (docs/design.md, Sources and matching). yt-dlp runs as a child process
+// search and YouTube's. yt-dlp runs as a child process
 // with a fixed argument list, never through a shell, and with an environment that holds no
 // secret of spool's.
 package source
@@ -16,7 +16,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -29,7 +31,7 @@ type YtDlp struct {
 	Path      string // the yt-dlp executable (or zipapp)
 	JSRuntime string // yt-dlp's --js-runtimes: deno, node; empty for yt-dlp's default
 	Proxy     string // --proxy; empty for none
-	// SearchTimeout and DownloadTimeout bound one call (TrackKeep's 20 s and 10 min).
+	// SearchTimeout and DownloadTimeout bound one call (20 s and 10 min).
 	SearchTimeout   time.Duration
 	DownloadTimeout time.Duration
 	// Env is the child's environment; nil gives it PATH, HOME and LANG of this process only.
@@ -70,9 +72,41 @@ var ErrSource = errors.New("the source refused or lost this upload")
 var ErrProxy = errors.New("the proxy does not answer")
 
 func (y *YtDlp) run(ctx context.Context, timeout time.Duration, args []string) ([]byte, error) {
+	return y.runWatched(ctx, timeout, y.common(), args, nil)
+}
+
+// progressMark starts the lines of yt-dlp's progress template, which runWatched passes on.
+const progressMark = "SPOOLPROGRESS "
+
+// lineWriter hands each complete line to a function, keeping the rest in a buffer.
+type lineWriter struct {
+	buf    bytes.Buffer
+	line   func(string)
+	keep   *bytes.Buffer // what is not a progress line, for errors and the output
+	marked string
+}
+
+func (l *lineWriter) Write(p []byte) (int, error) {
+	l.buf.Write(p)
+	for {
+		i := bytes.IndexAny(l.buf.Bytes(), "\r\n")
+		if i < 0 {
+			return len(p), nil
+		}
+		line := string(l.buf.Next(i + 1))
+		trimmed := strings.TrimRight(line, "\r\n")
+		if rest, ok := strings.CutPrefix(trimmed, l.marked); ok && l.line != nil {
+			l.line(rest)
+			continue
+		}
+		l.keep.WriteString(line)
+	}
+}
+
+func (y *YtDlp) runWatched(ctx context.Context, timeout time.Duration, common, args []string, progress func(string)) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, y.Path, append(y.common(), args...)...) //nolint:gosec // fixed arguments, no shell
+	cmd := exec.CommandContext(ctx, y.Path, append(common, args...)...) //nolint:gosec // fixed arguments, no shell
 	cmd.Env = y.env()
 	// yt-dlp starts ffmpeg and the JavaScript runtime: a timeout kills them all (its process
 	// group), and does not wait for them to close the output.
@@ -80,8 +114,22 @@ func (y *YtDlp) run(ctx context.Context, timeout time.Duration, args []string) (
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if progress != nil {
+		// The two streams are read side by side: one progress call at a time.
+		var mu sync.Mutex
+		inner := progress
+		progress = func(line string) {
+			mu.Lock()
+			defer mu.Unlock()
+			inner(line)
+		}
+	}
+	out := &lineWriter{line: progress, keep: &stdout, marked: progressMark}
+	errw := &lineWriter{line: progress, keep: &stderr, marked: progressMark}
+	cmd.Stdout, cmd.Stderr = out, errw
 	err := cmd.Run()
+	stdout.Write(out.buf.Bytes())
+	stderr.Write(errw.buf.Bytes())
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("yt-dlp: timed out after %s", timeout)
 	}
@@ -165,7 +213,7 @@ func (e entry) candidate(source string) (match.Candidate, bool) {
 	return c, true
 }
 
-// Queries are the searches for a track, TrackKeep's two: the title with up to three artists
+// Queries are the searches for a track, two: the title with up to three artists
 // and the album, then the title with two artists and "official audio".
 func Queries(t provider.Track) []string {
 	artists := func(n int) string { return strings.Join(t.Artists[:min(n, len(t.Artists))], " ") }
@@ -210,7 +258,7 @@ func (y *YtDlp) Search(ctx context.Context, source, query string, n int) ([]matc
 }
 
 // Find searches every source with every query, and returns the candidates scored, best first,
-// without duplicates. It stops early once a candidate scores 94 or more (TrackKeep's).
+// without duplicates. It stops early once a candidate scores 94 or more.
 func (y *YtDlp) Find(ctx context.Context, sources []string, t provider.Track) ([]match.Candidate, error) {
 	seen := map[string]bool{}
 	var all []match.Candidate
@@ -251,12 +299,41 @@ func cmp(a, b error) error {
 
 // Download fetches the candidate's audio as Ogg Opus into dir and returns the file's path.
 // The best audio up to kbps is taken; yt-dlp remuxes an Opus stream as it is and re-encodes
-// anything else (docs/design.md, Download and encode).
-func (y *YtDlp) Download(ctx context.Context, c match.Candidate, dir string, kbps int) (string, error) {
+// anything else.
+func (y *YtDlp) Download(ctx context.Context, c match.Candidate, dir string, kbps int, progress func(float64)) (string, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
-	out, err := y.run(ctx, y.DownloadTimeout, []string{
+	// Progress on lines of their own (--progress shows it although --print makes yt-dlp quiet).
+	common := []string{"--ignore-config", "--no-warnings", "--color", "never", "--newline", "--progress",
+		"--progress-template", "download:" + progressMark + "%(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s"}
+	if y.Proxy != "" {
+		common = append(common, "--proxy", y.Proxy)
+	}
+	if y.JSRuntime != "" {
+		common = append(common, "--js-runtimes", y.JSRuntime)
+	}
+	onLine := func(line string) {
+		if progress == nil {
+			return
+		}
+		f := strings.Fields(line)
+		if len(f) < 3 {
+			return
+		}
+		done, err := strconv.ParseFloat(f[0], 64)
+		if err != nil {
+			return
+		}
+		total, err := strconv.ParseFloat(f[1], 64)
+		if err != nil || total <= 0 {
+			total, _ = strconv.ParseFloat(f[2], 64)
+		}
+		if total > 0 {
+			progress(min(100, 100*done/total))
+		}
+	}
+	out, err := y.runWatched(ctx, y.DownloadTimeout, common, []string{
 		"--no-playlist", "--no-overwrites", "--no-part", "--no-mtime",
 		"--format", fmt.Sprintf("bestaudio[acodec=opus][abr<=%d]/bestaudio[abr<=%d]/bestaudio/best", kbps, kbps),
 		"--extract-audio", "--audio-format", "opus", "--audio-quality", fmt.Sprintf("%dK", kbps),
@@ -264,7 +341,7 @@ func (y *YtDlp) Download(ctx context.Context, c match.Candidate, dir string, kbp
 		"--output", filepath.Join(dir, "%(id)s.%(ext)s"),
 		"--print", "after_move:filepath",
 		"--", c.URL,
-	})
+	}, onLine)
 	if err != nil {
 		return "", err
 	}

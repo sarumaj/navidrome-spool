@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -79,7 +80,7 @@ func TestErrorsAreClassified(t *testing.T) {
 func TestDownloadStaysInItsFolder(t *testing.T) {
 	dir := t.TempDir()
 	y, log := fake(t, "touch "+dir+"/aaa.opus\necho "+dir+"/aaa.opus\n")
-	path, err := y.Download(context.Background(), cand("aaa"), dir, 192)
+	path, err := y.Download(context.Background(), cand("aaa"), dir, 192, nil)
 	if err != nil || path != filepath.Join(dir, "aaa.opus") {
 		t.Fatalf("%q %v", path, err)
 	}
@@ -90,7 +91,7 @@ func TestDownloadStaysInItsFolder(t *testing.T) {
 		}
 	}
 	y, _ = fake(t, "echo /etc/passwd\n")
-	if _, err := y.Download(context.Background(), cand("aaa"), dir, 192); err == nil {
+	if _, err := y.Download(context.Background(), cand("aaa"), dir, 192, nil); err == nil {
 		t.Error("accepted a file outside the folder")
 	}
 }
@@ -135,5 +136,24 @@ func TestJioSaavn(t *testing.T) {
 	}
 	if cands, err := (&YtDlp{}).Search(context.Background(), "jiosaavn", "x", 5); err != nil || cands != nil {
 		t.Errorf("off: %+v %v", cands, err)
+	}
+}
+
+func TestDownloadProgress(t *testing.T) {
+	dir := t.TempDir()
+	y, log := fake(t, "echo 'SPOOLPROGRESS 500 1000 NA' >&2\necho 'SPOOLPROGRESS 750 NA 1000'\necho 'some other line'\ntouch "+dir+"/aaa.opus\necho "+dir+"/aaa.opus\n")
+	var seen []float64
+	path, err := y.Download(context.Background(), cand("aaa"), dir, 192, func(p float64) { seen = append(seen, p) })
+	if err != nil || path != filepath.Join(dir, "aaa.opus") {
+		t.Fatalf("%q %v", path, err)
+	}
+	// The two streams are read side by side: their lines' order between them is not kept.
+	sort.Float64s(seen)
+	if len(seen) != 2 || seen[0] != 50 || seen[1] != 75 {
+		t.Errorf("progress %v", seen)
+	}
+	args, _ := os.ReadFile(log)
+	if !strings.Contains(string(args), "--progress-template") || strings.Contains(string(args), "--no-progress") {
+		t.Errorf("arguments: %s", args)
 	}
 }

@@ -2,7 +2,7 @@
 
 // Package listenbrainz reads a person's loved recordings and playlists from ListenBrainz: their
 // user name, and their user token for private playlists (listenbrainz.org, settings). Songs are
-// MusicBrainz recordings; spool asks MusicBrainz for the rest (docs/design.md, ListenBrainz).
+// MusicBrainz recordings; spool asks MusicBrainz for the rest.
 package listenbrainz
 
 import (

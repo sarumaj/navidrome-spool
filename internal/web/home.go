@@ -4,10 +4,12 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"time"
 
+	"git.ciepiela.org/dawid/navidrome-spool/internal/engine"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/store"
 )
@@ -36,6 +38,28 @@ type providerView struct {
 
 type stats struct {
 	Done, InLine, Later, Review, Failed int
+}
+
+// key changes when the queue page would show other songs: its script reloads it then.
+func (st stats) key() string {
+	return fmt.Sprintf("%d-%d-%d-%d-%d", st.Done, st.InLine, st.Later, st.Review, st.Failed)
+}
+
+// fetching is the song being fetched, if the person's lists want it (an admin: any): one
+// person does not see what another listens to.
+func (s *Server) fetching(r *http.Request) *engine.Current {
+	c := s.Engine.Fetching()
+	if c == nil {
+		return nil
+	}
+	person := personOf(r)
+	if person.Admin {
+		return c
+	}
+	if wants, err := s.Store.Wants(r.Context(), person.Name, c.Song.ID); err != nil || !wants {
+		return nil
+	}
+	return c
 }
 
 func (s *Server) stats(r *http.Request, person string) stats {
@@ -149,8 +173,13 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return rank(views[i]) < rank(views[j])
 	})
 	st := s.stats(r, person.Name)
+	agreed, _ := s.Store.Agreed(r.Context(), person.Name)
+	all, _ := s.Store.Counts(r.Context(), person.Name)
+	overall := liveList{Done: all[store.Done], Waiting: all[store.Waiting], Review: all[store.Review], Failed: all[store.Failed]}
+	overall.Wanted = overall.Done + overall.Waiting + overall.Review + overall.Failed + all[store.Skipped]
 	s.page(w, r, http.StatusOK, "home.html", "Library", "library", map[string]any{
-		"Providers": views, "Stats": st, "Fetching": s.Engine.Fetching(), "ProxyUp": s.Engine.ProxyUp.Load(),
+		"Agreed": agreed, "Overall": overall,
+		"Providers": views, "Stats": st, "Fetching": s.fetching(r), "ProxyUp": s.Engine.ProxyUp.Load(),
 		"LastSync": s.Engine.LastSync(person.Name), "ETA": duration(time.Duration(st.InLine) * s.Engine.Pace()),
 		"Favourites": store.Favourites,
 	})
@@ -216,7 +245,7 @@ func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 	}
 	s.page(w, r, http.StatusOK, "queue.html", "Queue", "queue", map[string]any{
 		"Admin": person.Admin, "All": who == "", "Review": review, "Line": line, "Later": later, "Failed": failed,
-		"Skipped": skipped, "Recent": recent, "Fetching": s.Engine.Fetching(), "ProxyUp": s.Engine.ProxyUp.Load(),
+		"Skipped": skipped, "Recent": recent, "Fetching": s.fetching(r), "ProxyUp": s.Engine.ProxyUp.Load(),
 		"PerHour": int(time.Hour / pace), "Everyone": n, "LastETA": lastETA,
 	})
 }
