@@ -113,6 +113,9 @@ func TestOnlyTrustedProxyAndKnownPeople(t *testing.T) {
 	if rec := e.do("GET", "/healthz", "", nil); rec.Code != http.StatusOK {
 		t.Errorf("healthz: %d", rec.Code)
 	}
+	if rec := e.do("GET", "/icon.svg", "", nil); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/svg+xml" {
+		t.Errorf("icon: %d", rec.Code)
+	}
 }
 
 func TestConnectListAndDisconnect(t *testing.T) {

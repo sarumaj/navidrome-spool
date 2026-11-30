@@ -32,6 +32,11 @@ import (
 //go:embed templates/*.html
 var templateFiles embed.FS
 
+// icon is the app's icon (two spools), for a start page's tile.
+//
+//go:embed templates/icon.svg
+var icon []byte
+
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"minutes": func(d time.Duration) string {
 		s := int(d.Round(time.Second).Seconds())
@@ -89,6 +94,11 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /songs/{id}/{action}", s.songAction)
 	outer := http.NewServeMux()
 	outer.HandleFunc("GET /healthz", s.healthz)
+	outer.HandleFunc("GET /icon.svg", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write(icon)
+	})
 	outer.Handle("/", s.signedIn(mux))
 	return securityHeaders(outer), nil
 }
@@ -96,7 +106,7 @@ func (s *Server) Handler() (http.Handler, error) {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src https:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		next.ServeHTTP(w, r)
