@@ -35,7 +35,9 @@ func TestServeAnswersHealthz(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, path, strings.Repeat("s", 32), slog.New(slog.NewTextHandler(io.Discard, nil))) }()
+	go func() {
+		done <- serve(ctx, path, strings.Repeat("s", 32), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}()
 	var resp *http.Response
 	for i := 0; i < 50; i++ {
 		if resp, err = http.Get("http://" + address + "/healthz"); err == nil {
