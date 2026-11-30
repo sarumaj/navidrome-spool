@@ -62,6 +62,9 @@ and the Navidrome playlists of the same names are kept and updated instead of ma
 - Sync on the server, on a schedule, without a browser open.
 - Tags from the streaming service and MusicBrainz, cover art, artist pictures, synced lyrics.
 - Every outside request through an HTTP proxy if you want one.
+- Each list's history (what was added and removed), exportable, and restorable as a playlist.
+- Songs filed once for everyone, or a copy in each person's library (`library.shared: false`).
+- A watched folder for playlist files an admin puts there.
 - One static Go binary; yt-dlp and ffmpeg do the downloading and encoding.
 
 ## Responsibility

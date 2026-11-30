@@ -75,7 +75,6 @@ func TestRefused(t *testing.T) {
 		"bad source":     {"auth:", "sources: [soundcloud]\nauth:"},
 		"bad bitrate":    {"auth:", "audio: { bitrate: 320 }\nauth:"},
 		"short interval": {"auth:", "sync: { interval: 1m }\nauth:"},
-		"not shared":     {"auth:", "library: { shared: false }\nauth:"},
 	} {
 		if _, err := Parse([]byte(strings.Replace(valid, change[0], change[1], 1))); err == nil {
 			t.Errorf("%s: accepted", name)

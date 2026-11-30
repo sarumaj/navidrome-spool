@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
 )
 
 func open(t *testing.T) *Store {
@@ -88,5 +90,35 @@ func TestReopenKeepsSchema(t *testing.T) {
 	defer func() { _ = s.Close() }()
 	if _, err := s.GetConnection(ctx, "anna", "spotify"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSnapshotsOnlyOnChangeAndKeptToTheLimit(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	now := time.Unix(1_800_000_000, 0)
+	s.now = func() time.Time { now = now.Add(time.Minute); return now }
+	snap := func(ids ...string) Snapshot {
+		var tracks []provider.Track
+		for _, id := range ids {
+			tracks = append(tracks, provider.Track{ID: id, Title: id})
+		}
+		return Snapshot{Person: "anna", Provider: "spotify", List: "p", Name: "Road trip", Tracks: tracks}
+	}
+	if kept, _ := s.RecordSnapshot(ctx, snap("a", "b")); !kept {
+		t.Fatal("the first was not kept")
+	}
+	if kept, _ := s.RecordSnapshot(ctx, snap("a", "b")); kept {
+		t.Error("the same list was kept twice")
+	}
+	if kept, _ := s.RecordSnapshot(ctx, snap("b", "a")); !kept {
+		t.Error("a new order was not kept")
+	}
+	for i := 0; i < KeepSnapshots+5; i++ {
+		_, _ = s.RecordSnapshot(ctx, snap("a", string(rune('c'+i))))
+	}
+	snaps, err := s.Snapshots(ctx, "anna", "spotify", "p")
+	if err != nil || len(snaps) != KeepSnapshots || !snaps[0].Taken.After(snaps[1].Taken) {
+		t.Fatalf("%d snapshots, %v", len(snaps), err)
 	}
 }

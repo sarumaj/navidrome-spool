@@ -47,14 +47,14 @@
       <tr>
         <td><input type="checkbox" name="list" value="{{$fav}}" {{if index $picked $fav}}checked{{end}}></td>
         <td><a href="/favourites/{{.Name}}">Favourites</a></td><td class="muted">you</td><td></td>
-        <td>{{with index $picked $fav}}{{if .LastError}}<small class="warn">{{.LastError}}</small>{{else if not .Synced.IsZero}}{{.Synced.Format "2 Jan 15:04"}}{{end}}{{end}}</td>
+        <td>{{with index $picked $fav}}{{if .LastError}}<small class="warn">{{.LastError}}</small>{{else if not .Synced.IsZero}}{{.Synced.Format "2 Jan 15:04"}} · <a href="/history/{{$name}}/{{$fav}}">history</a>{{end}}{{end}}</td>
       </tr>
       {{range .Playlists}}
       <tr>
         <td>{{if .Readable}}<input type="checkbox" name="list" value="{{.ID}}" {{if index $picked .ID}}checked{{end}}>{{end}}</td>
         <td>{{if .Readable}}<a href="/playlists/{{$name}}/{{.ID}}">{{.Name}}</a>{{else}}{{.Name}}<br><small class="muted">{{.Why}}</small>{{end}}</td>
         <td>{{.Owner}}</td><td>{{.Total}}</td>
-        <td>{{with index $picked .ID}}{{if .LastError}}<small class="warn">{{.LastError}}</small>{{else if not .Synced.IsZero}}{{.Synced.Format "2 Jan 15:04"}}{{end}}{{end}}</td>
+        <td>{{with index $picked .ID}}{{if .LastError}}<small class="warn">{{.LastError}}</small>{{else if not .Synced.IsZero}}{{.Synced.Format "2 Jan 15:04"}} · <a href="/history/{{$name}}/{{.List}}">history</a>{{end}}{{end}}</td>
       </tr>
       {{end}}
     </table>

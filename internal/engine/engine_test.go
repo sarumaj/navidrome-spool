@@ -450,3 +450,66 @@ func TestUploadedFileAndAdoptByAnyProvider(t *testing.T) {
 		t.Errorf("not adopted: %+v", s)
 	}
 }
+
+func TestSnapshotsCopiesAndTheWatchedFolder(t *testing.T) {
+	ctx := context.Background()
+	v := setup(t)
+	shared := false
+	v.e.Config.Library.Shared = &shared
+	watch := t.TempDir()
+	v.e.Config.Providers.Files = &config.Files{Watch: watch}
+	v.e.Providers["files"] = &files.Files{Store: v.e.Store}
+	ben, _ := v.e.Config.Person("ben")
+
+	// Anna likes a song on Spotify; Ben has it in a file in the watched folder.
+	v.fake.Liked = []map[string]any{{"added_at": "2026-01-02T03:04:05Z", "track": spotifytest.Track("t1", "One", 200, "Artist")}}
+	_ = v.e.Store.SetPicks(ctx, "anna", "spotify", map[string]string{store.Favourites: "Favourites"})
+	_ = os.MkdirAll(filepath.Join(watch, "ben"), 0o750)
+	_ = os.WriteFile(filepath.Join(watch, "ben", "Mix.csv"), []byte("Track URI,Track Name,Artist Name(s),Album Name,ISRC,Track Duration (ms)\nspotify:track:t1,One,Artist,One (album),ISRCT1,200000\n"), 0o600)
+	if err := v.e.SyncPerson(ctx, v.anna); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.e.SyncPerson(ctx, ben); err != nil {
+		t.Fatal(err)
+	}
+	if picks, _ := v.e.Store.Picks(ctx, "ben"); len(picks) != 1 || picks[0].Name != "Mix" {
+		t.Fatalf("the watched file was not picked: %+v", picks)
+	}
+	v.drain(t)
+	if v.finder.downloads != 1 {
+		t.Fatalf("%d downloads: one song (by ISRC) for both", v.finder.downloads)
+	}
+	song, _ := v.e.Store.SongsOf(ctx, "ben", []string{store.Done}, 1)
+	annas := filepath.Join(v.anna.Library, song[0].Path)
+	bens := filepath.Join(ben.Library, song[0].Path)
+	a, errA := os.Stat(annas)
+	b, errB := os.Stat(bens)
+	if errA != nil || errB != nil || !os.SameFile(a, b) {
+		t.Fatalf("ben's copy is not a hard link of anna's: %v %v", errA, errB)
+	}
+
+	// Each finds their own copy in Navidrome.
+	v.nd.Scan(t, v.anna.Library)
+	if _, err := v.e.Reconcile(ctx, v.anna); err != nil {
+		t.Fatal(err)
+	}
+	copies, _ := v.e.Store.Copies(ctx, song[0].ID)
+	if copies["ben"].Path != song[0].Path {
+		t.Fatalf("copies: %+v", copies)
+	}
+
+	// The list's history: one snapshot, and another once it changed.
+	v.fake.Liked = append(v.fake.Liked, map[string]any{"added_at": "2026-01-03T03:04:05Z", "track": spotifytest.Track("t2", "Two", 100, "Artist")})
+	_ = v.e.SyncPerson(ctx, v.anna)
+	_ = v.e.SyncPerson(ctx, v.anna)
+	if snaps, _ := v.e.Store.Snapshots(ctx, "anna", "spotify", store.Favourites); len(snaps) != 2 || len(snaps[0].Tracks) != 2 {
+		t.Fatalf("%d snapshots", len(snaps))
+	}
+
+	// The watched file removed: its upload and pick go.
+	_ = os.Remove(filepath.Join(watch, "ben", "Mix.csv"))
+	_ = v.e.SyncPerson(ctx, ben)
+	if picks, _ := v.e.Store.Picks(ctx, "ben"); len(picks) != 0 {
+		t.Errorf("the pick stayed: %+v", picks)
+	}
+}

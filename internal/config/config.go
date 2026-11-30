@@ -34,7 +34,7 @@ type Config struct {
 	Navidrome Navidrome `yaml:"navidrome"`
 	People    []Person  `yaml:"people"`
 	Proxy     Proxy     `yaml:"proxy"`
-	// Sources are where songs are searched, in order: youtube_music, youtube.
+	// Sources are where songs are searched, in order: youtube_music, youtube, jiosaavn.
 	Sources     []string    `yaml:"sources"`
 	Match       Match       `yaml:"match"`
 	Audio       Audio       `yaml:"audio"`
@@ -45,6 +45,14 @@ type Config struct {
 	MusicBrainz MusicBrainz `yaml:"musicbrainz"`
 	YtDlp       YtDlp       `yaml:"ytdlp"`
 	Metrics     Metrics     `yaml:"metrics"`
+	ReplayGain  ReplayGain  `yaml:"replaygain"`
+}
+
+// ReplayGain measures each song's loudness with ffmpeg (FFmpeg is its path) and tags its track
+// gain. Off by default: a minute of CPU per album on a small host, for what players can do.
+type ReplayGain struct {
+	Enabled bool   `yaml:"enabled"`
+	FFmpeg  string `yaml:"ffmpeg"`
 }
 
 // Metrics is where Prometheus's /metrics is served (host:port); empty: nowhere.
@@ -76,7 +84,8 @@ type Sync struct {
 }
 
 // Library: Shared files a song once, in the first wanter's library (everyone must see every
-// library in Navidrome); false gives each person their own copy.
+// library in Navidrome); false gives each person their own copy (a hard link where the
+// libraries share a file system), for people who see only their own library.
 type Library struct {
 	Shared *bool `yaml:"shared"`
 }
@@ -136,6 +145,13 @@ type Providers struct {
 	ListenBrainz *Empty   `yaml:"listenbrainz"`
 	LastFM       *LastFM  `yaml:"lastfm"`
 	Deezer       *Empty   `yaml:"deezer"`
+	Files        *Files   `yaml:"files"`
+}
+
+// Files are the playlist files people upload; Watch is a folder read at every sync, a folder
+// per person inside (<watch>/<name>/), where an admin may put their files.
+type Files struct {
+	Watch string `yaml:"watch"`
 }
 
 // Empty is a provider that needs no settings: present ({}) turns it on.
@@ -316,6 +332,9 @@ func Parse(data []byte) (*Config, error) {
 	if c.YtDlp.Path == "" {
 		c.YtDlp.Path = "yt-dlp"
 	}
+	if c.ReplayGain.FFmpeg == "" {
+		c.ReplayGain.FFmpeg = "ffmpeg"
+	}
 	return c, c.check()
 }
 
@@ -373,8 +392,8 @@ func (c *Config) check() error {
 		add("navidrome.url must be an http(s) address or unix:/path of its socket")
 	}
 	for _, src := range c.Sources {
-		if src != "youtube_music" && src != "youtube" {
-			add("sources: %q is not one of youtube_music, youtube", src)
+		if src != "youtube_music" && src != "youtube" && src != "jiosaavn" {
+			add("sources: %q is not one of youtube_music, youtube, jiosaavn", src)
 		}
 	}
 	switch c.Audio.Bitrate {
@@ -382,8 +401,8 @@ func (c *Config) check() error {
 	default:
 		add("audio.bitrate must be 160, 192 or 256")
 	}
-	if !c.Shared() {
-		add("library.shared: false (a copy for each person) is not supported yet")
+	if c.Providers.Files != nil && c.Providers.Files.Watch != "" && !filepath.IsAbs(c.Providers.Files.Watch) {
+		add("providers.files.watch must be an absolute folder")
 	}
 	if c.Match.Auto < 1 || c.Match.Auto > 100 {
 		add("match.auto must be between 1 and 100")

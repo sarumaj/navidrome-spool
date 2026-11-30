@@ -311,3 +311,33 @@ func TestFormConnectAndUpload(t *testing.T) {
 		t.Error("not deleted")
 	}
 }
+
+func TestHistoryExportAndRestore(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	e.server.Providers["files"] = &files.Files{Store: e.store}
+	_, _ = e.store.RecordSnapshot(ctx, store.Snapshot{Person: "anna", Provider: "spotify", List: "own", Name: "Road trip",
+		Tracks: []provider.Track{{ID: "t1", Title: "One"}}})
+	_, _ = e.store.RecordSnapshot(ctx, store.Snapshot{Person: "anna", Provider: "spotify", List: "own", Name: "Road trip",
+		Tracks: []provider.Track{{ID: "t2", Title: "Two"}}})
+	body := e.do("GET", "/history/spotify/own", "anna", nil).Body.String()
+	if !strings.Contains(body, "Added: Two") || !strings.Contains(body, "Removed: One") {
+		t.Fatalf("%s", body)
+	}
+	if rec := e.do("GET", "/history/spotify/own", "ben", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("ben sees anna's history: %d", rec.Code)
+	}
+	snaps, _ := e.store.Snapshots(ctx, "anna", "spotify", "own")
+	id := strconv.FormatInt(snaps[1].ID, 10)
+	rec := e.do("GET", "/history/spotify/own/"+id+".json", "anna", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"One"`) || !strings.Contains(rec.Header().Get("Content-Disposition"), "Road trip") {
+		t.Fatalf("export: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.post("/history/spotify/own/"+id+"/restore", "anna", nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("restore: %d %s", rec.Code, rec.Body)
+	}
+	ups, _ := e.store.Uploads(ctx, "anna", true)
+	if len(ups) != 1 || !strings.HasPrefix(ups[0].Name, "Road trip (") || ups[0].Tracks[0].ID != "t1" {
+		t.Fatalf("%+v", ups)
+	}
+}

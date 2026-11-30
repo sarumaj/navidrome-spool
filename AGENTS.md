@@ -20,9 +20,10 @@ behaviour changes.
   service.
 - `internal/engine/`: the work: sync of the picked lists (`engine.go`), the queue's fetch,
   tags and filing (`fetch.go`), Navidrome's playlists and stars (`reconcile.go`), taking over a
-  TrackKeep library (`Adopt`).
+  TrackKeep library (`Adopt`), each person's copies and the watched folder (`copies.go`).
 - `internal/match/`: scoring a source's candidate for a track. `internal/source/`: yt-dlp
-  (search, download), run without a shell, its process group killed on timeout.
+  (search, download), run without a shell, its process group killed on timeout; JioSaavn's
+  search (`jiosaavn.go`).
 - `internal/tags/`: Ogg Opus comments in pure Go (`testdata/sine.opus` made by ffmpeg).
 - `internal/library/`: the layout of a library and safe names. `internal/metadata/`:
   MusicBrainz, the Cover Art Archive, LRCLIB. `internal/navidrome/`: the Subsonic API.

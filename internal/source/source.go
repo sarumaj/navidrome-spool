@@ -34,6 +34,8 @@ type YtDlp struct {
 	DownloadTimeout time.Duration
 	// Env is the child's environment; nil gives it PATH, HOME and LANG of this process only.
 	Env []string
+	// JioSaavn searches JioSaavn (source jiosaavn); nil: that source is off.
+	JioSaavn *JioSaavn
 }
 
 func (y *YtDlp) env() []string {
@@ -182,6 +184,11 @@ func (y *YtDlp) Search(ctx context.Context, source, query string, n int) ([]matc
 		target = "https://music.youtube.com/search?q=" + url.QueryEscape(query) + "#songs"
 	case "youtube":
 		target = fmt.Sprintf("ytsearch%d:%s", n, query)
+	case "jiosaavn":
+		if y.JioSaavn == nil {
+			return nil, nil
+		}
+		return y.JioSaavn.Search(ctx, query, n)
 	default:
 		return nil, fmt.Errorf("unknown source %q", source)
 	}

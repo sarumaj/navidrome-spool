@@ -48,7 +48,7 @@ func (e *Engine) Reconcile(ctx context.Context, person config.Person) (pending i
 			if s.State != store.Done {
 				continue
 			}
-			id, err := e.navidromeID(ctx, nd, s)
+			id, err := e.navidromeID(ctx, nd, person.Name, s)
 			if err != nil {
 				firstErr = errors.Join(firstErr, err)
 				continue
@@ -82,9 +82,25 @@ func (e *Engine) Reconcile(ctx context.Context, person config.Person) (pending i
 }
 
 // navidromeID finds the song in Navidrome by its file name, else by title, artist and length,
-// and remembers it; "" while Navidrome has not scanned it.
-func (e *Engine) navidromeID(ctx context.Context, nd Navidrome, s store.Song) (string, error) {
-	if s.NavidromeID != "" {
+// and remembers it; "" while Navidrome has not scanned it. With a copy for each person
+// (library.shared: false) it is the person's copy, found as the person, who sees their own
+// library.
+func (e *Engine) navidromeID(ctx context.Context, nd Navidrome, person string, s store.Song) (string, error) {
+	var own *store.Copy
+	if !e.Config.Shared() && s.Owner != person {
+		copies, err := e.Store.Copies(ctx, s.ID)
+		if err != nil {
+			return "", err
+		}
+		c, ok := copies[person]
+		if !ok {
+			return "", nil // no copy yet: pending
+		}
+		if c.NavidromeID != "" {
+			return c.NavidromeID, nil
+		}
+		own, s.Path = &c, c.Path
+	} else if s.NavidromeID != "" {
 		return s.NavidromeID, nil
 	}
 	query := s.Track.Title
@@ -121,7 +137,14 @@ func (e *Engine) navidromeID(ctx context.Context, nd Navidrome, s store.Song) (s
 			}
 		}
 	}
-	if found != "" {
+	switch {
+	case found == "":
+	case own != nil:
+		own.NavidromeID = found
+		if err := e.Store.SaveCopy(ctx, *own); err != nil {
+			return "", err
+		}
+	default:
 		s.NavidromeID = found
 		if err := e.Store.UpdateSong(ctx, s); err != nil {
 			return "", err
