@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package source finds a track's audio and downloads it, through yt-dlp: YouTube Music's song
-// search and YouTube's (docs/design.md, Sources and matching). yt-dlp runs as a child process
+// search and YouTube's. yt-dlp runs as a child process
 // with a fixed argument list, never through a shell, and with an environment that holds no
 // secret of spool's.
 package source
@@ -29,7 +29,7 @@ type YtDlp struct {
 	Path      string // the yt-dlp executable (or zipapp)
 	JSRuntime string // yt-dlp's --js-runtimes: deno, node; empty for yt-dlp's default
 	Proxy     string // --proxy; empty for none
-	// SearchTimeout and DownloadTimeout bound one call (TrackKeep's 20 s and 10 min).
+	// SearchTimeout and DownloadTimeout bound one call (20 s and 10 min).
 	SearchTimeout   time.Duration
 	DownloadTimeout time.Duration
 	// Env is the child's environment; nil gives it PATH, HOME and LANG of this process only.
@@ -165,7 +165,7 @@ func (e entry) candidate(source string) (match.Candidate, bool) {
 	return c, true
 }
 
-// Queries are the searches for a track, TrackKeep's two: the title with up to three artists
+// Queries are the searches for a track, two: the title with up to three artists
 // and the album, then the title with two artists and "official audio".
 func Queries(t provider.Track) []string {
 	artists := func(n int) string { return strings.Join(t.Artists[:min(n, len(t.Artists))], " ") }
@@ -210,7 +210,7 @@ func (y *YtDlp) Search(ctx context.Context, source, query string, n int) ([]matc
 }
 
 // Find searches every source with every query, and returns the candidates scored, best first,
-// without duplicates. It stops early once a candidate scores 94 or more (TrackKeep's).
+// without duplicates. It stops early once a candidate scores 94 or more.
 func (y *YtDlp) Find(ctx context.Context, sources []string, t provider.Track) ([]match.Candidate, error) {
 	seen := map[string]bool{}
 	var all []match.Candidate
@@ -251,7 +251,7 @@ func cmp(a, b error) error {
 
 // Download fetches the candidate's audio as Ogg Opus into dir and returns the file's path.
 // The best audio up to kbps is taken; yt-dlp remuxes an Opus stream as it is and re-encodes
-// anything else (docs/design.md, Download and encode).
+// anything else.
 func (y *YtDlp) Download(ctx context.Context, c match.Candidate, dir string, kbps int) (string, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err

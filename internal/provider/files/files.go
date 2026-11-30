@@ -2,7 +2,7 @@
 
 // Package files is the provider every person has: playlists they upload as files. Exportify's
 // CSV (with Spotify ids and ISRCs: the way to bring in playlists Spotify no longer lets apps
-// read), JSPF, XSPF and M3U. A file can be marked as favourites (docs/design.md, Files).
+// read), JSPF, XSPF and M3U. A file can be marked as favourites.
 package files
 
 import (

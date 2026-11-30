@@ -15,7 +15,7 @@ import (
 	"git.ciepiela.org/dawid/navidrome-spool/internal/match"
 )
 
-// JioSaavn searches JioSaavn's catalogue (its web player's autocomplete, as TrackKeep does);
+// JioSaavn searches JioSaavn's catalogue (its web player's autocomplete);
 // yt-dlp's JioSaavn extractor downloads what is chosen. Strong where YouTube is weak: Indian
 // film music. Its answer has no lengths, so a candidate's duration scores neutral.
 type JioSaavn struct {

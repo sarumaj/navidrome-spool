@@ -355,9 +355,8 @@ func writeIfMissing(path string, data []byte) {
 	_ = f.Close()
 }
 
-// Adopt takes the songs already in a person's library: files tagged with a Spotify id by
-// TrackKeep (trackkeep:track_id, spotifybu:track_id) or by spool, so that they are not fetched
-// again (docs/design.md, Taking over a TrackKeep library).
+// Adopt takes the songs already in a person's library: files spool tagged with a provider's id
+// (SPOOL_<PROVIDER>_TRACK_ID), so that a database lost or started anew does not fetch them again.
 func (e *Engine) Adopt(ctx context.Context, person config.Person) error {
 	found := 0
 	err := filepath.WalkDir(person.Library, func(path string, d os.DirEntry, err error) error {
@@ -385,7 +384,7 @@ func (e *Engine) Adopt(ctx context.Context, person config.Person) error {
 		if err != nil {
 			return nil //nolint:nilerr // cannot happen inside the walk
 		}
-		t := provider.Track{Title: c.Get("TITLE"), Album: c.Get("ALBUM"), ISRC: firstOf(c, "ISRC", "TRACKKEEP:ISRC"),
+		t := provider.Track{Title: c.Get("TITLE"), Album: c.Get("ALBUM"), ISRC: c.Get("ISRC"),
 			MBID: c.Get("MUSICBRAINZ_TRACKID"), Artists: c["ARTISTS"]}
 		if len(t.Artists) == 0 && c.Get("ARTIST") != "" {
 			t.Artists = strings.Split(c.Get("ARTIST"), "; ")
@@ -414,8 +413,7 @@ func (e *Engine) Adopt(ctx context.Context, person config.Person) error {
 	return err
 }
 
-// identities are the provider ids a file's tags name: spool's SPOOL_<PROVIDER>_TRACK_ID, and
-// TrackKeep's Spotify ids.
+// identities are the provider ids a file's tags name: SPOOL_<PROVIDER>_TRACK_ID.
 func identities(c tags.Comments) map[string]string {
 	ids := map[string]string{}
 	for field, values := range c {
@@ -423,19 +421,5 @@ func identities(c tags.Comments) map[string]string {
 			ids[strings.ToLower(strings.TrimSuffix(name, "_TRACK_ID"))] = values[0]
 		}
 	}
-	if _, ok := ids["spotify"]; !ok {
-		if id := firstOf(c, "TRACKKEEP:TRACK_ID", "SPOTIFYBU:TRACK_ID"); id != "" {
-			ids["spotify"] = id
-		}
-	}
 	return ids
-}
-
-func firstOf(c tags.Comments, fields ...string) string {
-	for _, f := range fields {
-		if v := c.Get(f); v != "" {
-			return v
-		}
-	}
-	return ""
 }

@@ -3,7 +3,7 @@
 // Package match scores how well a source's candidate (a YouTube upload, say) fits a track from
 // a provider: title 0.48, artists 0.34, duration 0.18, album 0.08, minus penalties for a
 // version the track is not (remix, live, cover, ...) and for an upload older than the release
-// (docs/design.md, Sources and matching). The weights follow TrackKeep's, which work.
+// .
 package match
 
 import (
@@ -28,8 +28,7 @@ type Candidate struct {
 	Score    float64
 }
 
-// Auto is the score from which a candidate is taken without asking (TrackKeep's bulk
-// threshold); below it the song waits for review.
+// Auto is the score from which a candidate is taken without asking; below it the song waits for review.
 const Auto = 68
 
 // noise are words of upload titles that say nothing about which song it is.

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package provider is the interface every streaming provider implements (docs/design.md,
-// Providers): where a person's playlists and favourites come from. Providers are read-only.
+// Package provider is the interface every streaming provider implements: where a person's playlists and favourites come from. Providers are read-only.
 package provider
 
 import (
