@@ -5,3 +5,14 @@ writes each version's section from the commits (Conventional Commits) and the ha
 Unreleased section.
 
 ## Unreleased
+
+## 0.1.0 - 2026-11-30
+
+### Added
+
+- JioSaavn, the lists' history, a copy per person, a watched folder and ReplayGain
+- TIDAL, ListenBrainz, Last.fm, Deezer and uploaded playlist files (phase 2)
+- an icon, for a start page's tile
+- reach Navidrome on its Unix socket, and let the socket's folder guard spool's own
+- fetch the picked lists' songs into the libraries and keep Navidrome in step (milestone 2)
+- connect Spotify and list a person's playlists and Liked Songs (milestone 1)
