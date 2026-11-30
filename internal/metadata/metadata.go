@@ -2,7 +2,7 @@
 
 // Package metadata adds to what a provider says about a song: MusicBrainz identifiers (by
 // ISRC), a cover from the Cover Art Archive, synced lyrics from LRCLIB, and images by address
-// (docs/design.md, Metadata). Every request goes through the metadata proxy; MusicBrainz is
+// . Every request goes through the metadata proxy; MusicBrainz is
 // asked at most once a second, with a User-Agent naming spool and the operator's contact.
 package metadata
 

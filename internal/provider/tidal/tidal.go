@@ -3,7 +3,7 @@
 // Package tidal reads a person's playlists and favourite tracks from TIDAL's API
 // (openapi.tidal.com/v2, JSON:API), with the operator's own app: authorization code with PKCE
 // (login.tidal.com), scopes playlists.read, collection.read and user.read. Built against TIDAL's
-// published OpenAPI description (1.10.281); docs/design.md, TIDAL.
+// published OpenAPI description (1.10.281).
 package tidal
 
 import (

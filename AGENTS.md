@@ -3,8 +3,7 @@
 A service that keeps people's streaming playlists and liked songs as music files in Navidrome:
 it reads them from a streaming provider, finds and downloads each song with yt-dlp, tags and
 files it into the person's library, and mirrors the playlists and stars through Navidrome's
-Subsonic API. One Go binary. The design is [docs/design.md](docs/design.md); keep it true when
-behaviour changes.
+Subsonic API. One Go binary.
 
 ## Layout
 
@@ -20,7 +19,7 @@ behaviour changes.
   service.
 - `internal/engine/`: the work: sync of the picked lists (`engine.go`), the queue's fetch,
   tags and filing (`fetch.go`), Navidrome's playlists and stars (`reconcile.go`), taking over a
-  TrackKeep library (`Adopt`), each person's copies and the watched folder (`copies.go`).
+  library's tagged files (`Adopt`), each person's copies and the watched folder (`copies.go`).
 - `internal/match/`: scoring a source's candidate for a track. `internal/source/`: yt-dlp
   (search, download), run without a shell, its process group killed on timeout; JioSaavn's
   search (`jiosaavn.go`).
@@ -31,7 +30,7 @@ behaviour changes.
   queue and review, `/metrics`.
 - `Dockerfile`: the image; `scripts/update-checksums.sh` keeps its pinned checksums, run on
   Renovate's branches by the regenerate bot (`.forgejo/regenerate.yml`).
-- `docs/`: the design. `examples/`: configuration.
+- `examples/`: configuration.
 - `scripts/`: the release build (`dist.sh`, `publish.sh`) and CI's Mermaid check.
 
 ## Rules

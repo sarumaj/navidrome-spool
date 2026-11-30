@@ -3,7 +3,7 @@
 // Package spotify reads a person's playlists and Liked Songs from the Spotify Web API, with
 // the operator's own app (authorization code with PKCE, no secret). Since 2026 an app in
 // development mode reads the items of the playlists a person owns or collaborates on only,
-// and tracks one at a time (docs/design.md, Spotify).
+// and tracks one at a time.
 package spotify
 
 import (

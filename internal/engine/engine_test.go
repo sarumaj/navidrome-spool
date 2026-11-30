@@ -364,7 +364,7 @@ func TestNextCandidateAndProxy(t *testing.T) {
 	}
 }
 
-func TestAdoptTrackKeepsFiles(t *testing.T) {
+func TestAdoptTaggedFiles(t *testing.T) {
 	ctx := context.Background()
 	v := setup(t)
 	dir := filepath.Join(v.anna.Library, "Artist", "Artist - Album (2020)")
@@ -375,7 +375,7 @@ func TestAdoptTrackKeepsFiles(t *testing.T) {
 	c := tags.Comments{}
 	c.Set("TITLE", "Kept")
 	c.Set("ARTIST", "Artist")
-	c.Set("trackkeep:track_id", "tk1")
+	c.Set("SPOOL_SPOTIFY_TRACK_ID", "tk1")
 	if err := tags.Write(path, c); err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +390,7 @@ func TestAdoptTrackKeepsFiles(t *testing.T) {
 	}
 }
 
-func TestAdoptsTrackKeepsPlaylistByName(t *testing.T) {
+func TestAdoptsAPlaylistByName(t *testing.T) {
 	ctx := context.Background()
 	v := setup(t)
 	v.nd.playlists["old"] = &navidrome.Playlist{ID: "old", Name: "Road trip", Owner: "anna"}

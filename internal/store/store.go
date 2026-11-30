@@ -32,7 +32,7 @@ var migrations = []string{
 		sealed BLOB NOT NULL,
 		created INTEGER NOT NULL
 	);`,
-	// Songs and what wants them (docs/design.md, Storage).
+	// Songs and what wants them.
 	`CREATE TABLE songs (
 		id INTEGER PRIMARY KEY,
 		isrc TEXT NOT NULL DEFAULT '',

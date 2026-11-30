@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package library lays songs out in a person's library folder, in TrackKeep's layout, so that
-// a TrackKeep library fits as it is (docs/design.md, Library layout):
+// Package library lays songs out in a person's library folder:
 //
 //	<Album Artist>/<Album Artist> - <Album> (<Year>)/<Album Artist> - <Album> (<Year>) - <NN> - <Title>.opus
 package library

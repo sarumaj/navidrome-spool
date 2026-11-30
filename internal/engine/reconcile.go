@@ -219,7 +219,7 @@ func (e *Engine) stars(ctx context.Context, nd Navidrome, person string, want ma
 }
 
 // playlist makes the person's Navidrome playlist of a pick hold ids, in order: the one spool
-// made (by its id or its comment), else one of the same name the person owns (TrackKeep's),
+// made (by its id or its comment), else one of the same name the person owns (made before spool),
 // else a new one.
 func (e *Engine) playlist(ctx context.Context, nd Navidrome, person config.Person, pick store.Pick, ids []string, existing []navidrome.Playlist) error {
 	display := pick.Provider

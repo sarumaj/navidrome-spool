@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Command navidrome-spool keeps people's streaming playlists and liked songs as music files in
-// Navidrome (docs/design.md). Subcommands: serve (the web UI and, later, the sync) and version.
+// Navidrome. Subcommands: serve (the web UI and, later, the sync) and version.
 package main
 
 import (

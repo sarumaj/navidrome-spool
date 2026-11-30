@@ -2,7 +2,7 @@
 
 // Package engine is spool's work: it reads each person's picked lists from their providers,
 // fetches the songs that are missing into a library, and keeps the person's Navidrome
-// playlists and stars as the lists are (docs/design.md, Architecture).
+// playlists and stars as the lists are.
 package engine
 
 import (
