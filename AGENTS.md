@@ -8,8 +8,15 @@ behaviour changes.
 
 ## Layout
 
-- `cmd/navidrome-spool/`: the command and its subcommands.
-- `docs/`: the design.
+- `cmd/navidrome-spool/`: the command and its subcommands (`serve`, `version`).
+- `internal/config/`: the YAML configuration, its defaults and checks (unknown keys refused).
+- `internal/secret/`: AES-GCM for stored tokens, bound to what each value is for.
+- `internal/store/`: SQLite (pure Go, `modernc.org/sqlite`), numbered migrations; a released
+  migration is never changed.
+- `internal/provider/`: the provider interface; `spotify/` the Spotify provider and
+  `spotify/spotifytest/` its stand-in for tests.
+- `internal/web/`: sign-in by trusted header, the providers' OAuth with PKCE, the pages.
+- `docs/`: the design. `examples/`: configuration.
 - `scripts/`: the release build (`dist.sh`, `publish.sh`) and CI's Mermaid check.
 
 ## Rules
@@ -41,3 +48,6 @@ go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 npx --yes markdownlint-cli2@0.24.2 "**/*.md"
 npx --yes cspell@10.6.0 --no-progress "**/*.md"
 ```
+
+The tests start `httptest` servers on loopback; where a sandbox refuses loopback connections,
+run them in CI's image (`docker run --rm -v "$PWD":/src -w /src golang:1.27 go test -race ./...`).

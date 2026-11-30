@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Package provider is the interface every streaming provider implements (docs/design.md,
+// Providers): where a person's playlists and favourites come from. Providers are read-only.
+package provider
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+// Track is a provider-neutral song as a provider lists it.
+type Track struct {
+	ID           string // the provider's id
+	Title        string
+	Artists      []string
+	Album        string
+	AlbumArtists []string
+	TrackNumber  int
+	DiscNumber   int
+	Duration     time.Duration
+	ReleaseDate  string // as the provider gives it: YYYY, YYYY-MM or YYYY-MM-DD
+	ISRC         string
+	CoverURL     string
+	AddedAt      time.Time
+	// Unavailable says why the row has no song to fetch ("local file", "removed", ...); empty
+	// for a song.
+	Unavailable string
+}
+
+// Playlist is a playlist as a provider lists it.
+type Playlist struct {
+	ID      string
+	Name    string
+	Owner   string
+	Version string // changes when the playlist does (Spotify's snapshot id)
+	Total   int
+	// Readable is false when the provider will not hand out its items (Spotify: playlists the
+	// person neither owns nor collaborates on); Why tells the person.
+	Readable bool
+	Why      string
+}
+
+// Token is what a connection holds after signing in.
+type Token struct {
+	Access  string    `json:"access"`
+	Refresh string    `json:"refresh"`
+	Expiry  time.Time `json:"expiry"`
+}
+
+// Conn is a person's connection to a provider. Save is called with a new token whenever the
+// provider refreshed it, so that it is kept.
+type Conn struct {
+	Token Token
+	Save  func(context.Context, Token) error
+}
+
+// ErrSignIn means the provider refused the connection's tokens: the person signs in again.
+var ErrSignIn = errors.New("the provider refused the sign-in; connect again")
+
+// Provider reads a person's playlists and favourites.
+type Provider interface {
+	Name() string    // "spotify"
+	Display() string // "Spotify"
+	Account(ctx context.Context, conn *Conn) (string, error)
+	Playlists(ctx context.Context, conn *Conn) ([]Playlist, error)
+	Items(ctx context.Context, conn *Conn, playlistID string) ([]Track, error)
+	Favourites(ctx context.Context, conn *Conn) ([]Track, error)
+}
+
+// OAuth is a provider whose connection is an OAuth sign-in with PKCE.
+type OAuth interface {
+	Provider
+	// AuthURL is where the person signs in; redirect is spool's callback address.
+	AuthURL(redirect, state, challenge string) string
+	// Exchange trades the callback's code for a token.
+	Exchange(ctx context.Context, redirect, code, verifier string) (Token, error)
+}
+
+// Client is an HTTP client through the proxy (empty: directly).
+func Client(proxy string) (*http.Client, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	if proxy != "" {
+		u, err := url.Parse(proxy)
+		if err != nil {
+			return nil, err
+		}
+		transport.Proxy = http.ProxyURL(u)
+	}
+	return &http.Client{Transport: transport, Timeout: 30 * time.Second}, nil
+}

@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"git.ciepiela.org/dawid/navidrome-spool/internal/config"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify/spotifytest"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/secret"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/store"
+)
+
+const conf = `
+public_url: https://spool.example.org
+auth: { header: Remote-User, trusted_proxies: [192.0.2.1] }
+providers: { spotify: { client_id: client } }
+people: [{ name: anna }, { name: ben }]
+`
+
+type env struct {
+	t       *testing.T
+	fake    *spotifytest.Fake
+	handler http.Handler
+	store   *store.Store
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	c, err := config.Parse([]byte(conf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "spool.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	box, _ := secret.New("0123456789abcdef0123456789abcdef")
+	fake := spotifytest.New()
+	t.Cleanup(fake.Close)
+	sp := spotify.New("client", http.DefaultClient)
+	sp.AccountsURL, sp.APIURL = fake.AccountsURL(), fake.APIURL()
+	s := &Server{Config: c, Store: db, Box: box, Providers: map[string]provider.Provider{"spotify": sp}}
+	h, err := s.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &env{t: t, fake: fake, handler: h, store: db}
+}
+
+// do sends a request as the person through the trusted proxy ("" names nobody).
+func (e *env) do(method, target, person string, header map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, nil)
+	req.RemoteAddr = "192.0.2.1:4000"
+	if person != "" {
+		req.Header.Set("Remote-User", person)
+	}
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// connect signs the person in to the fake Spotify and returns the callback's response.
+func (e *env) connect(person, callbackAs string) *httptest.ResponseRecorder {
+	rec := e.do("GET", "/connect/spotify", person, nil)
+	if rec.Code != http.StatusFound {
+		e.t.Fatalf("connect: %d %s", rec.Code, rec.Body)
+	}
+	auth, _ := url.Parse(rec.Header().Get("Location"))
+	q := auth.Query()
+	if q.Get("redirect_uri") != "https://spool.example.org/connect/spotify/callback" {
+		e.t.Fatalf("redirect %q", q.Get("redirect_uri"))
+	}
+	code := e.fake.Code(q.Get("code_challenge"))
+	return e.do("GET", "/connect/spotify/callback?code="+code+"&state="+url.QueryEscape(q.Get("state")), callbackAs, nil)
+}
+
+func TestOnlyTrustedProxyAndKnownPeople(t *testing.T) {
+	e := setup(t)
+	req := httptest.NewRequest("GET", "/", nil)
+	req.RemoteAddr = "203.0.113.9:4000"
+	req.Header.Set("Remote-User", "anna")
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("untrusted source: %d", rec.Code)
+	}
+	if rec := e.do("GET", "/", "mallory", nil); rec.Code != http.StatusForbidden {
+		t.Errorf("unknown person: %d", rec.Code)
+	}
+	if rec := e.do("GET", "/", "", nil); rec.Code != http.StatusForbidden {
+		t.Errorf("nobody: %d", rec.Code)
+	}
+	if rec := e.do("GET", "/healthz", "", nil); rec.Code != http.StatusOK {
+		t.Errorf("healthz: %d", rec.Code)
+	}
+}
+
+func TestConnectListAndDisconnect(t *testing.T) {
+	e := setup(t)
+	e.fake.Playlists = []map[string]any{
+		spotifytest.Playlist("own", "Road trip", "anna", 2, false),
+		spotifytest.Playlist("followed", "Today's Hits", "spotify", 50, false),
+	}
+	e.fake.Items["own"] = []map[string]any{{"added_at": "2026-01-02T03:04:05Z", "item": spotifytest.Track("t1", "Song One", 185, "Artist")}}
+	if rec := e.do("GET", "/", "anna", nil); !strings.Contains(rec.Body.String(), "Connect Spotify") {
+		t.Fatalf("before: %s", rec.Body)
+	}
+	if rec := e.connect("anna", "anna"); rec.Code != http.StatusSeeOther {
+		t.Fatalf("callback: %d %s", rec.Code, rec.Body)
+	}
+	c, err := e.store.GetConnection(context.Background(), "anna", "spotify")
+	if err != nil || c.Account != "Anna Example" || strings.Contains(string(c.Sealed), e.fake.Refresh) {
+		t.Fatalf("stored %+v %v", c, err)
+	}
+	home := e.do("GET", "/", "anna", nil).Body.String()
+	for _, want := range []string{"Anna Example", "Road trip", "Today&#39;s Hits", "copy it into a playlist of your own", "/playlists/spotify/own"} {
+		if !strings.Contains(home, want) {
+			t.Errorf("home lacks %q", want)
+		}
+	}
+	if strings.Contains(home, "/playlists/spotify/followed") {
+		t.Error("an unreadable playlist is linked")
+	}
+	if body := e.do("GET", "/playlists/spotify/own", "anna", nil).Body.String(); !strings.Contains(body, "Song One") || !strings.Contains(body, "3:05") {
+		t.Errorf("playlist page: %s", body)
+	}
+	// Ben is not connected and does not see Anna's connection.
+	if body := e.do("GET", "/", "ben", nil).Body.String(); !strings.Contains(body, "Connect Spotify") || strings.Contains(body, "Road trip") {
+		t.Errorf("ben sees: %s", body)
+	}
+	if rec := e.do("GET", "/playlists/spotify/own", "ben", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("ben opens anna's playlist: %d", rec.Code)
+	}
+	// Disconnecting needs a form from this site.
+	if rec := e.do("POST", "/connect/spotify/remove", "anna", map[string]string{"Origin": "https://evil.example.org"}); rec.Code != http.StatusForbidden {
+		t.Errorf("cross-site remove: %d", rec.Code)
+	}
+	if rec := e.do("POST", "/connect/spotify/remove", "anna", map[string]string{"Origin": "https://spool.example.org"}); rec.Code != http.StatusSeeOther {
+		t.Errorf("remove: %d", rec.Code)
+	}
+	if _, err := e.store.GetConnection(context.Background(), "anna", "spotify"); err == nil {
+		t.Error("still connected")
+	}
+}
+
+func TestCallbackOfAnotherPersonIsRefused(t *testing.T) {
+	e := setup(t)
+	if rec := e.connect("anna", "ben"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("ben finished anna's sign-in: %d", rec.Code)
+	}
+	if _, err := e.store.GetConnection(context.Background(), "ben", "spotify"); err == nil {
+		t.Error("ben got a connection")
+	}
+}
+
+func TestRevokedSignInAsksAgain(t *testing.T) {
+	e := setup(t)
+	e.connect("anna", "anna")
+	e.fake.Access = "changed" // the stored access token stops working
+	e.fake.RefuseRefresh = true
+	body := e.do("GET", "/", "anna", nil).Body.String()
+	if !strings.Contains(body, "Connect again") {
+		t.Fatalf("home: %s", body)
+	}
+	if c, _ := e.store.GetConnection(context.Background(), "anna", "spotify"); c.Status != store.StatusNeedsSignIn {
+		t.Errorf("status %q", c.Status)
+	}
+}

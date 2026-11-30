@@ -1,0 +1,22 @@
+# What milestone 1 reads; the design's other settings come with their milestones (an unknown
+# key is refused). SPOOL_SECRET (32 characters or more) comes from the environment.
+public_url: https://spool.example.org
+# A Unix socket for the reverse proxy on the same host, or host:port.
+listen: unix:/run/navidrome-spool/spool.sock
+data_dir: /var/lib/navidrome-spool
+auth:
+  # The reverse proxy (Authelia, oauth2-proxy) signs the person in and names them here.
+  header: Remote-User
+  # Only these may name a person: "unix" (the socket), addresses or networks.
+  trusted_proxies: [unix]
+providers:
+  # Your own app at developer.spotify.com, redirect address
+  # https://spool.example.org/connect/spotify/callback, each person under User Management.
+  spotify: { client_id: 0123456789abcdef0123456789abcdef }
+people:
+  - name: anna
+    admin: true
+  - name: ben
+proxy:
+  # Every request to Spotify goes through this HTTP proxy ("direct" for none).
+  default: http://192.0.2.10:3128
