@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"git.ciepiela.org/dawid/navidrome-spool/internal/config"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/library"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/match"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/metadata"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/source"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/store"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/tags"
+)
+
+// staging is where downloads wait for their tags, inside the library's volume (not /tmp,
+// which may be a RAM disk counted as memory).
+const staging = ".spool/tmp"
+
+// reviewCandidates is how many candidates a song waiting for review keeps.
+const reviewCandidates = 6
+
+// worker fetches the waiting songs one at a time, paced, until ctx ends.
+func (e *Engine) worker(ctx context.Context) {
+	done := 0
+	for ctx.Err() == nil {
+		song, err := e.Store.NextWaiting(ctx)
+		if errors.Is(err, store.ErrNotFound) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-e.wake:
+			case <-time.After(time.Minute):
+			}
+			continue
+		}
+		if err != nil {
+			e.log().Error("queue", "error", err)
+			_ = e.sleep(ctx, time.Minute)
+			continue
+		}
+		fetched := e.Fetch(ctx, song)
+		if !fetched {
+			continue
+		}
+		done++
+		pause := time.Duration(e.Config.Queue.Pause)
+		if e.Config.Queue.Chunk > 0 && done%e.Config.Queue.Chunk == 0 {
+			pause = time.Duration(e.Config.Queue.ChunkPause)
+		}
+		_ = e.sleep(ctx, pause)
+	}
+}
+
+// Fetch searches, downloads, tags and files one song; it says whether it went to a source
+// (so that the queue pauses after it).
+func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
+	ownerName, providerName, err := e.Store.FirstWanter(ctx, song.ID)
+	if err != nil {
+		return false
+	}
+	owner, ok := e.Config.Person(ownerName)
+	if !ok {
+		return false
+	}
+	log := e.log().With("song", song.ID, "title", song.Track.Title)
+	var cands []match.Candidate
+	if song.SourceURL != "" {
+		// A person picked the upload.
+		cands = []match.Candidate{{Source: "picked", URL: song.SourceURL, Score: 100}}
+	} else {
+		cands, err = e.Source.Find(ctx, e.Config.Sources, song.Track)
+		if e.proxyDown(ctx, err) {
+			return false
+		}
+		if err != nil {
+			e.failed(ctx, song, err)
+			return true
+		}
+		if len(cands) == 0 || cands[0].Score < e.Config.Match.Auto {
+			song.State, song.Candidates = store.Review, cands[:min(len(cands), reviewCandidates)]
+			if len(cands) > 0 {
+				song.Score = cands[0].Score
+			}
+			song.LastError = "no upload scored high enough"
+			if err := e.Store.UpdateSong(ctx, song); err != nil {
+				log.Error("save", "error", err)
+			}
+			log.Info("review", "best", song.Score)
+			return true
+		}
+	}
+	dir := filepath.Join(owner.Library, staging)
+	var file string
+	var used match.Candidate
+	for i, c := range cands {
+		if i >= 3 || c.Score < e.Config.Match.Auto {
+			break
+		}
+		file, err = e.Source.Download(ctx, c, dir, e.Config.Audio.Bitrate)
+		if e.proxyDown(ctx, err) {
+			return false
+		}
+		if err == nil {
+			used = c
+			break
+		}
+		log.Info("candidate failed", "url", c.URL, "error", err)
+		if !errors.Is(err, source.ErrSource) {
+			break
+		}
+		_ = e.sleep(ctx, 5*time.Second)
+	}
+	if file == "" {
+		e.failed(ctx, song, err)
+		return true
+	}
+	path, err := e.finish(ctx, song, owner, providerName, file, used)
+	if err != nil {
+		_ = os.Remove(file)
+		e.failed(ctx, song, err)
+		return true
+	}
+	song.State, song.Owner, song.Path, song.SourceURL, song.Score = store.Done, owner.Name, path, used.URL, used.Score
+	song.Candidates, song.LastError, song.NavidromeID = nil, "", ""
+	if err := e.Store.UpdateSong(ctx, song); err != nil {
+		log.Error("save", "error", err)
+	}
+	log.Info("fetched", "path", path, "source", used.Source, "score", int(used.Score))
+	e.markWanters(ctx, song.ID)
+	return true
+}
+
+func (e *Engine) markWanters(ctx context.Context, song int64) {
+	for _, p := range e.Config.People {
+		if ok, _ := e.Store.Wants(ctx, p.Name, song); ok {
+			e.markDirty(p.Name)
+		}
+	}
+}
+
+// proxyDown waits a minute when the proxy fails, so that songs are not failed for it.
+func (e *Engine) proxyDown(ctx context.Context, err error) bool {
+	if !errors.Is(err, source.ErrProxy) {
+		e.ProxyUp.Store(true)
+		return false
+	}
+	if e.ProxyUp.Swap(false) {
+		e.log().Warn("the proxy fails; the queue waits", "error", err)
+	}
+	_ = e.sleep(ctx, time.Minute)
+	return true
+}
+
+// failed counts an attempt and waits longer each time; after max_attempts the song waits for
+// a person.
+func (e *Engine) failed(ctx context.Context, song store.Song, err error) {
+	song.Attempts++
+	msg := "unknown"
+	if err != nil {
+		msg = err.Error()
+	}
+	if len(msg) > 300 {
+		msg = msg[:300]
+	}
+	song.LastError = msg
+	song.NextTry = e.now().Add(time.Duration(song.Attempts*song.Attempts) * 10 * time.Minute)
+	if song.Attempts >= e.Config.Queue.MaxAttempts {
+		song.State = store.Failed
+	}
+	if err := e.Store.UpdateSong(ctx, song); err != nil {
+		e.log().Error("save", "error", err)
+	}
+	e.log().Info("fetch failed", "song", song.ID, "attempts", song.Attempts, "error", msg)
+}
+
+// finish tags the downloaded file and moves it into the owner's library, with the album's cover,
+// the artist's picture and the lyrics beside it; it returns the path relative to the library.
+func (e *Engine) finish(ctx context.Context, song store.Song, owner config.Person, providerName, file string, used match.Candidate) (string, error) {
+	t := song.Track
+	c := tags.Comments{}
+	c.Set("TITLE", t.Title)
+	c.Set("ARTIST", strings.Join(t.Artists, "; "))
+	c.Set("ARTISTS", t.Artists...)
+	c.Set("ALBUM", t.Album)
+	albumArtists := t.AlbumArtists
+	if len(albumArtists) == 0 {
+		albumArtists = t.Artists[:min(1, len(t.Artists))]
+	}
+	c.Set("ALBUMARTIST", strings.Join(albumArtists, "; "))
+	if t.TrackNumber > 0 {
+		c.Set("TRACKNUMBER", strconv.Itoa(t.TrackNumber))
+	}
+	if t.TrackTotal > 0 {
+		c.Set("TRACKTOTAL", strconv.Itoa(t.TrackTotal))
+	}
+	if t.DiscNumber > 0 {
+		c.Set("DISCNUMBER", strconv.Itoa(t.DiscNumber))
+	}
+	c.Set("DATE", t.ReleaseDate)
+	c.Set("ORIGINALDATE", t.ReleaseDate)
+	c.Set("ISRC", strings.ToUpper(t.ISRC))
+	if len(albumArtists) == 1 && strings.EqualFold(albumArtists[0], "Various Artists") {
+		c.Set("COMPILATION", "1")
+	}
+	c.Set("SPOOL_"+strings.ToUpper(providerName)+"_TRACK_ID", t.ID)
+	c.Set("SPOOL_SOURCE", used.URL)
+
+	var cover []byte
+	var coverType string
+	if e.Meta != nil {
+		ids, found, err := e.Meta.Lookup(ctx, t)
+		if err != nil {
+			e.log().Info("musicbrainz", "song", song.ID, "error", err)
+		}
+		if found {
+			c.Set("MUSICBRAINZ_TRACKID", ids.Recording)
+			c.Set("MUSICBRAINZ_ALBUMID", ids.Release)
+			c.Set("MUSICBRAINZ_RELEASEGROUPID", ids.ReleaseGroup)
+			c.Set("MUSICBRAINZ_ARTISTID", ids.Artists...)
+			c.Set("MUSICBRAINZ_ALBUMARTISTID", ids.AlbumArtists...)
+			cover, coverType, err = e.Meta.Cover(ctx, ids.Release)
+			if err != nil && !metadata.IsNone(err) {
+				e.log().Info("cover art archive", "song", song.ID, "error", err)
+			}
+		}
+		if cover == nil && t.CoverURL != "" {
+			if cover, coverType, err = e.Meta.Image(ctx, t.CoverURL); err != nil {
+				e.log().Info("cover", "song", song.ID, "error", err)
+			}
+		}
+	}
+	if cover != nil {
+		c.Set("METADATA_BLOCK_PICTURE", tags.Picture(coverType, cover, 0, 0))
+	}
+	if err := tags.Write(file, c); err != nil {
+		return "", err
+	}
+
+	rel := library.Path(t)
+	full, err := library.Inside(owner.Library, rel)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { //nolint:gosec // music is read by Navidrome
+		return "", err
+	}
+	for n := 2; ; n++ {
+		if _, err := os.Stat(full); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		// Another song of the same name: keep both.
+		rel = strings.TrimSuffix(library.Path(t), ".opus") + fmt.Sprintf(" (%d).opus", n)
+		full = filepath.Join(owner.Library, rel)
+	}
+	if err := os.Rename(file, full); err != nil {
+		return "", err
+	}
+	_ = os.Chmod(full, 0o644) //nolint:gosec // read by Navidrome
+	if cover != nil {
+		name := "cover.jpg"
+		if coverType == "image/png" {
+			name = "cover.png"
+		}
+		writeIfMissing(filepath.Join(filepath.Dir(full), name), cover)
+	}
+	if e.Meta != nil {
+		if lyrics, err := e.Meta.LyricsFor(ctx, t); err != nil {
+			e.log().Info("lyrics", "song", song.ID, "error", err)
+		} else if lyrics != "" {
+			writeIfMissing(strings.TrimSuffix(full, ".opus")+".lrc", []byte(lyrics))
+		}
+		e.artistImage(ctx, owner, providerName, t, filepath.Dir(filepath.Dir(full)))
+	}
+	return rel, nil
+}
+
+// artistImage saves the artist's picture as artist.jpg in the artist's folder, once.
+func (e *Engine) artistImage(ctx context.Context, owner config.Person, providerName string, t provider.Track, dir string) {
+	path := filepath.Join(dir, "artist.jpg")
+	if _, err := os.Stat(path); err == nil || len(t.ArtistIDs) == 0 {
+		return
+	}
+	imager, ok := e.Providers[providerName].(provider.ArtistImager)
+	if !ok {
+		return
+	}
+	conn, _, err := e.Conn(ctx, owner.Name, providerName)
+	if err != nil {
+		return
+	}
+	address, err := imager.ArtistImage(ctx, conn, t.ArtistIDs[0])
+	if err != nil || address == "" {
+		return
+	}
+	img, kind, err := e.Meta.Image(ctx, address)
+	if err != nil || kind != "image/jpeg" {
+		return
+	}
+	writeIfMissing(path, img)
+}
+
+func writeIfMissing(path string, data []byte) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // read by Navidrome
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(data)
+	_ = f.Close()
+}
+
+// Adopt takes the songs already in a person's library: files tagged with a Spotify id by
+// TrackKeep (trackkeep:track_id, spotifybu:track_id) or by spool, so that they are not fetched
+// again (docs/design.md, Taking over a TrackKeep library).
+func (e *Engine) Adopt(ctx context.Context, person config.Person) error {
+	found := 0
+	err := filepath.WalkDir(person.Library, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil //nolint:nilerr // an unreadable folder is skipped, not the walk
+		}
+		if d.IsDir() {
+			if strings.HasPrefix(d.Name(), ".") && path != person.Library {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(d.Name()), ".opus") {
+			return nil
+		}
+		c, err := tags.Read(path)
+		if err != nil {
+			return nil //nolint:nilerr // not an Opus file spool can read: left alone
+		}
+		id := firstOf(c, "SPOOL_SPOTIFY_TRACK_ID", "TRACKKEEP:TRACK_ID", "SPOTIFYBU:TRACK_ID")
+		if id == "" {
+			return nil
+		}
+		rel, err := filepath.Rel(person.Library, path)
+		if err != nil {
+			return nil //nolint:nilerr // cannot happen inside the walk
+		}
+		t := provider.Track{ID: id, Title: c.Get("TITLE"), Album: c.Get("ALBUM"), ISRC: firstOf(c, "ISRC", "TRACKKEEP:ISRC"),
+			Artists: c["ARTISTS"]}
+		if len(t.Artists) == 0 && c.Get("ARTIST") != "" {
+			t.Artists = strings.Split(c.Get("ARTIST"), "; ")
+		}
+		if _, err := e.Store.AddKnown(ctx, "spotify", t, person.Name, rel); err != nil {
+			return err
+		}
+		found++
+		return ctx.Err()
+	})
+	if found > 0 {
+		e.log().Info("adopted", "person", person.Name, "songs", found)
+	}
+	return err
+}
+
+func firstOf(c tags.Comments, fields ...string) string {
+	for _, f := range fields {
+		if v := c.Get(f); v != "" {
+			return v
+		}
+	}
+	return ""
+}

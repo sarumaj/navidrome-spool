@@ -316,9 +316,12 @@ type track struct {
 	IsLocal     bool   `json:"is_local"`
 	IsPlayable  *bool  `json:"is_playable"`
 	Artists     []struct {
+		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"artists"`
 	Album struct {
+		ID          string `json:"id"`
+		TotalTracks int    `json:"total_tracks"`
 		Name        string `json:"name"`
 		ReleaseDate string `json:"release_date"`
 		Artists     []struct {
@@ -358,10 +361,13 @@ func (it item) convert() (provider.Track, bool) {
 	out := provider.Track{
 		ID: t.ID, Title: t.Name, Album: t.Album.Name, TrackNumber: t.TrackNumber, DiscNumber: t.DiscNumber,
 		Duration: time.Duration(t.DurationMS) * time.Millisecond, ReleaseDate: t.Album.ReleaseDate,
-		ISRC: t.ExternalIDs.ISRC, AddedAt: it.AddedAt,
+		ISRC: t.ExternalIDs.ISRC, AddedAt: it.AddedAt, AlbumID: t.Album.ID, TrackTotal: t.Album.TotalTracks,
 	}
 	for _, a := range t.Artists {
 		out.Artists = append(out.Artists, a.Name)
+		if a.ID != "" {
+			out.ArtistIDs = append(out.ArtistIDs, a.ID)
+		}
 	}
 	for _, a := range t.Album.Artists {
 		out.AlbumArtists = append(out.AlbumArtists, a.Name)
@@ -417,4 +423,24 @@ func (s *Spotify) Favourites(ctx context.Context, conn *provider.Conn) ([]provid
 		return nil, err
 	}
 	return convertAll(items), nil
+}
+
+// ArtistImage is the address of the artist's largest picture, or "" when Spotify has none.
+func (s *Spotify) ArtistImage(ctx context.Context, conn *provider.Conn, artistID string) (string, error) {
+	var a struct {
+		Images []struct {
+			URL   string `json:"url"`
+			Width int    `json:"width"`
+		} `json:"images"`
+	}
+	if err := s.get(ctx, conn, "/artists/"+url.PathEscape(artistID), &a); err != nil {
+		return "", err
+	}
+	best, width := "", -1
+	for _, img := range a.Images {
+		if img.Width > width {
+			best, width = img.URL, img.Width
+		}
+	}
+	return best, nil
 }

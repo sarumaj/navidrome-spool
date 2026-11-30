@@ -12,8 +12,11 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -31,7 +34,91 @@ type Config struct {
 	Navidrome Navidrome `yaml:"navidrome"`
 	People    []Person  `yaml:"people"`
 	Proxy     Proxy     `yaml:"proxy"`
+	// Sources are where songs are searched, in order: youtube_music, youtube.
+	Sources     []string    `yaml:"sources"`
+	Match       Match       `yaml:"match"`
+	Audio       Audio       `yaml:"audio"`
+	Queue       Queue       `yaml:"queue"`
+	Sync        Sync        `yaml:"sync"`
+	Library     Library     `yaml:"library"`
+	Lyrics      Lyrics      `yaml:"lyrics"`
+	MusicBrainz MusicBrainz `yaml:"musicbrainz"`
+	YtDlp       YtDlp       `yaml:"ytdlp"`
+	Metrics     Metrics     `yaml:"metrics"`
 }
+
+// Metrics is where Prometheus's /metrics is served (host:port); empty: nowhere.
+type Metrics struct {
+	Listen string `yaml:"listen"`
+}
+
+// Match is when a candidate is taken without asking.
+type Match struct {
+	Auto float64 `yaml:"auto"`
+}
+
+// Audio is the format of the files: Ogg Opus at Bitrate kbit/s (160, 192, 256).
+type Audio struct {
+	Bitrate int `yaml:"bitrate"`
+}
+
+// Queue paces the downloads: a pause after each, a longer one after Chunk of them.
+type Queue struct {
+	Pause       Duration `yaml:"pause"`
+	Chunk       int      `yaml:"chunk"`
+	ChunkPause  Duration `yaml:"chunk_pause"`
+	MaxAttempts int      `yaml:"max_attempts"`
+}
+
+// Sync is how often each person's lists are read.
+type Sync struct {
+	Interval Duration `yaml:"interval"`
+}
+
+// Library: Shared files a song once, in the first wanter's library (everyone must see every
+// library in Navidrome); false gives each person their own copy.
+type Library struct {
+	Shared *bool `yaml:"shared"`
+}
+
+// Lyrics turns LRCLIB's lyrics on or off.
+type Lyrics struct {
+	Enabled *bool `yaml:"enabled"`
+}
+
+// MusicBrainz asks for a contact in the User-Agent of every client.
+type MusicBrainz struct {
+	Contact string `yaml:"contact"`
+}
+
+// YtDlp is the yt-dlp to run and its JavaScript runtime (deno, node).
+type YtDlp struct {
+	Path      string `yaml:"path"`
+	JSRuntime string `yaml:"js_runtime"`
+}
+
+// Duration is a time.Duration written as "10s", "6h".
+type Duration time.Duration
+
+// UnmarshalYAML reads a Go duration.
+func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
+	var s string
+	if err := node.Decode(&s); err != nil {
+		return err
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// Shared says whether songs are filed once for everyone.
+func (c *Config) Shared() bool { return c.Library.Shared == nil || *c.Library.Shared }
+
+// LyricsOn says whether lyrics are fetched.
+func (c *Config) LyricsOn() bool { return c.Lyrics.Enabled == nil || *c.Lyrics.Enabled }
 
 // Auth says who is signed in: the person a trusted reverse proxy names in a header.
 type Auth struct {
@@ -64,9 +151,33 @@ type Person struct {
 	Admin     bool            `yaml:"admin"`
 }
 
-// PersonNavidrome is the person's Navidrome account; its password comes from the environment.
+// PersonNavidrome is the person's Navidrome account. Its password is read from PasswordFile,
+// else from the environment: SPOOL_NAVIDROME_PASSWORD_<NAME> (the name upper-case, other
+// characters than letters and digits as "_").
 type PersonNavidrome struct {
-	User string `yaml:"user"`
+	User         string `yaml:"user"`
+	PasswordFile string `yaml:"password_file"`
+}
+
+// NavidromePassword reads the person's Navidrome password.
+func (p Person) NavidromePassword() (string, error) {
+	if p.Navidrome.PasswordFile != "" {
+		b, err := os.ReadFile(p.Navidrome.PasswordFile)
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimRight(string(b), "\r\n"), nil
+	}
+	name := "SPOOL_NAVIDROME_PASSWORD_" + strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return unicode.ToUpper(r)
+		}
+		return '_'
+	}, p.Name)
+	if v := os.Getenv(name); v != "" {
+		return v, nil
+	}
+	return "", fmt.Errorf("no Navidrome password for %s: set %s or navidrome.password_file", p.Name, name)
 }
 
 // Proxy names the HTTP proxy for each kind of outside traffic: "" is Default, "direct" none.
@@ -103,6 +214,12 @@ func (p Proxy) ForProvider(name string) string {
 	return p.resolve(choice)
 }
 
+// ForSources returns the proxy URL for yt-dlp and the sources' searches.
+func (p Proxy) ForSources() string { return p.resolve(p.Sources) }
+
+// ForMetadata returns the proxy URL for MusicBrainz, the Cover Art Archive, LRCLIB and images.
+func (p Proxy) ForMetadata() string { return p.resolve(p.Metadata) }
+
 func (p Proxy) resolve(choice string) string {
 	switch choice {
 	case Direct:
@@ -138,6 +255,33 @@ func Parse(data []byte) (*Config, error) {
 	}
 	if c.DataDir == "" {
 		c.DataDir = "/var/lib/navidrome-spool"
+	}
+	if len(c.Sources) == 0 {
+		c.Sources = []string{"youtube_music", "youtube"}
+	}
+	if c.Match.Auto == 0 {
+		c.Match.Auto = 68
+	}
+	if c.Audio.Bitrate == 0 {
+		c.Audio.Bitrate = 192
+	}
+	if c.Queue.Pause == 0 {
+		c.Queue.Pause = Duration(10 * time.Second)
+	}
+	if c.Queue.Chunk == 0 {
+		c.Queue.Chunk = 3
+	}
+	if c.Queue.ChunkPause == 0 {
+		c.Queue.ChunkPause = Duration(2 * time.Minute)
+	}
+	if c.Queue.MaxAttempts == 0 {
+		c.Queue.MaxAttempts = 5
+	}
+	if c.Sync.Interval == 0 {
+		c.Sync.Interval = Duration(6 * time.Hour)
+	}
+	if c.YtDlp.Path == "" {
+		c.YtDlp.Path = "yt-dlp"
 	}
 	return c, c.check()
 }
@@ -179,6 +323,38 @@ func (c *Config) check() error {
 	}
 	if len(c.People) == 0 {
 		add("people: nobody is configured")
+	}
+	for i, p := range c.People {
+		if p.Library == "" || !filepath.IsAbs(p.Library) {
+			add("people[%d].library must be an absolute folder", i)
+		}
+	}
+	if u, err := url.Parse(c.Navidrome.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		add("navidrome.url must be an http(s) address")
+	}
+	for _, src := range c.Sources {
+		if src != "youtube_music" && src != "youtube" {
+			add("sources: %q is not one of youtube_music, youtube", src)
+		}
+	}
+	switch c.Audio.Bitrate {
+	case 160, 192, 256:
+	default:
+		add("audio.bitrate must be 160, 192 or 256")
+	}
+	if !c.Shared() {
+		add("library.shared: false (a copy for each person) is not supported yet")
+	}
+	if c.Match.Auto < 1 || c.Match.Auto > 100 {
+		add("match.auto must be between 1 and 100")
+	}
+	if c.Sync.Interval < Duration(10*time.Minute) {
+		add("sync.interval must be at least 10m")
+	}
+	switch c.YtDlp.JSRuntime {
+	case "", "deno", "node", "bun", "quickjs":
+	default:
+		add("ytdlp.js_runtime must be deno, node, bun or quickjs")
 	}
 	for name, value := range map[string]string{"default": c.Proxy.Default, "sources": c.Proxy.Sources, "metadata": c.Proxy.Metadata, "providers": c.Proxy.Providers.All} {
 		if err := checkProxy(value); err != nil {

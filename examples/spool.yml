@@ -1,5 +1,5 @@
-# What milestone 1 reads; the design's other settings come with their milestones (an unknown
-# key is refused). SPOOL_SECRET (32 characters or more) comes from the environment.
+# An example configuration; an unknown key is refused. SPOOL_SECRET (32 characters or more) and
+# each person's Navidrome password (SPOOL_NAVIDROME_PASSWORD_<NAME>) come from the environment.
 public_url: https://spool.example.org
 # A Unix socket for the reverse proxy on the same host, or host:port.
 listen: unix:/run/navidrome-spool/spool.sock
@@ -13,10 +13,27 @@ providers:
   # Your own app at developer.spotify.com, redirect address
   # https://spool.example.org/connect/spotify/callback, each person under User Management.
   spotify: { client_id: 0123456789abcdef0123456789abcdef }
+# Navidrome as spool reaches it; each person signs in with their own account.
+navidrome: { url: http://navidrome:4533 }
 people:
   - name: anna
     admin: true
+    # Their library: a folder Navidrome has as a library, which every person may see.
+    library: /music/anna
   - name: ben
+    library: /music/ben
+    navidrome: { user: ben, password_file: /run/secrets/navidrome-ben }
 proxy:
-  # Every request to Spotify goes through this HTTP proxy ("direct" for none).
+  # Every outside request goes through this HTTP proxy, unless named apart ("direct": none).
   default: http://192.0.2.10:3128
+  providers: direct
+sources: [youtube_music, youtube]
+match: { auto: 68 }
+audio: { bitrate: 192 }
+queue: { pause: 10s, chunk: 3, chunk_pause: 2m, max_attempts: 5 }
+sync: { interval: 6h }
+lyrics: { enabled: true }
+musicbrainz: { contact: admin@example.org }
+ytdlp: { path: /usr/local/bin/yt-dlp, js_runtime: deno }
+# Prometheus's /metrics on an address of its own (it names the people).
+metrics: { listen: "127.0.0.1:9440" }

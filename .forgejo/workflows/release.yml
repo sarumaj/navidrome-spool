@@ -1,6 +1,7 @@
 # A release of a tag (vX.Y.Z, tagged by the release bot with CHANGELOG.md from the Conventional
 # Commits since the last one): the static binaries for linux/amd64 and linux/arm64 and their
-# checksums, attached to the tag's release, with the changelog's section as its notes.
+# checksums, attached to the tag's release, with the changelog's section as its notes; and the
+# container image, in the registry as <version> and latest.
 name: Release
 "on":
   push:
@@ -53,3 +54,42 @@ jobs:
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
           TOKEN: ${{ github.token }}
         run: scripts/publish.sh
+
+  image:
+    needs: release
+    # The rootless Docker of the owner's runner; docker jobs have no Docker.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out the tag
+        run: |
+          git init -q . && git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          git checkout -q "refs/tags/$TAG"
+
+      # The owner's token for the registry (the account's secret PACKAGES_TOKEN): the run's own
+      # token may not push there.
+      - name: Sign in to the registry
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: printf '%s' "$PACKAGES_TOKEN" | docker login "${GITHUB_SERVER_URL#https://}" -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+
+      - name: Build and push
+        run: |
+          image="${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY,,}"
+          version=${TAG#v}
+          docker build --pull --no-cache --build-arg VERSION="$TAG" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.licenses=GPL-3.0-or-later" \
+            -t "$image:$version" -t "$image:latest" .
+          docker run --rm "$image:$version" version | grep -Fx "$TAG"
+          docker push "$image:$version"
+          docker push "$image:latest"
+        shell: bash
+
+      - name: Sign out
+        if: always()
+        run: docker logout "${GITHUB_SERVER_URL#https://}" || true

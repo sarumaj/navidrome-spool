@@ -1,4 +1,14 @@
 {{template "head" "Home"}}{{template "top" .Person}}
+<p>
+  {{with .Counts}}{{index . "done"}} songs in Navidrome · {{index . "waiting"}} waiting · {{index . "review"}} to review · {{index . "failed"}} failed{{end}}
+  {{if not .LastSync.IsZero}}<span class="muted">· read {{.LastSync.Format "2 Jan 15:04"}}</span>{{end}}
+  {{if not .ProxyUp}}<span class="warn">· the proxy does not answer; downloads wait</span>{{end}}
+</p>
+<p>
+  <form method="post" action="/sync"><button>Sync now</button></form>
+  <a class="button" href="/queue">Queue and review</a>
+</p>
+{{$fav := .Favourites}}
 {{range .Providers}}
 <section>
   <h2>{{.Display}}</h2>
@@ -12,17 +22,27 @@
     </p>
     {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
     {{if not .NeedsSignIn}}
+    {{$name := .Name}}{{$picked := .Picked}}
+    <form method="post" action="/picks/{{.Name}}" style="display:block">
+    <p class="muted">Tick what to keep in Navidrome: playlists become playlists, favourites become starred songs.</p>
     <table>
-      <tr><th>Playlist</th><th>Owner</th><th>Songs</th></tr>
-      <tr><td><a href="/favourites/{{.Name}}">Favourites</a></td><td class="muted">you</td><td></td></tr>
-      {{$name := .Name}}
+      <tr><th>Keep</th><th>Playlist</th><th>Owner</th><th>Songs</th><th>Last read</th></tr>
+      <tr>
+        <td><input type="checkbox" name="list" value="{{$fav}}" {{if index $picked $fav}}checked{{end}}></td>
+        <td><a href="/favourites/{{.Name}}">Favourites</a></td><td class="muted">you</td><td></td>
+        <td>{{with index $picked $fav}}{{if .LastError}}<small class="warn">{{.LastError}}</small>{{else if not .Synced.IsZero}}{{.Synced.Format "2 Jan 15:04"}}{{end}}{{end}}</td>
+      </tr>
       {{range .Playlists}}
       <tr>
+        <td>{{if .Readable}}<input type="checkbox" name="list" value="{{.ID}}" {{if index $picked .ID}}checked{{end}}>{{end}}</td>
         <td>{{if .Readable}}<a href="/playlists/{{$name}}/{{.ID}}">{{.Name}}</a>{{else}}{{.Name}}<br><small class="muted">{{.Why}}</small>{{end}}</td>
         <td>{{.Owner}}</td><td>{{.Total}}</td>
+        <td>{{with index $picked .ID}}{{if .LastError}}<small class="warn">{{.LastError}}</small>{{else if not .Synced.IsZero}}{{.Synced.Format "2 Jan 15:04"}}{{end}}{{end}}</td>
       </tr>
       {{end}}
     </table>
+    <p><button>Save</button></p>
+    </form>
     {{end}}
   {{end}}
 </section>

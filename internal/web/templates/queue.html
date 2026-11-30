@@ -1,0 +1,48 @@
+{{template "head" "Queue"}}{{template "top" .Person}}
+<h2>Queue {{if .All}}<small class="muted">everyone's</small>{{end}}</h2>
+<p>
+  {{with .Counts}}{{index . "done"}} done · {{index . "waiting"}} waiting · {{index . "review"}} to review · {{index . "failed"}} failed · {{index . "skipped"}} skipped{{end}}
+  {{if not .ProxyUp}}<span class="warn">· the proxy does not answer; downloads wait</span>{{end}}
+  {{if .Admin}}· {{if .All}}<a href="/queue">mine</a>{{else}}<a href="/queue?all=1">everyone's</a>{{end}}{{end}}
+</p>
+<table>
+  <tr><th>Song</th><th>State</th><th></th></tr>
+  {{range .Songs}}
+  <tr>
+    <td><strong>{{.Track.Title}}</strong><br><small class="muted">{{join .Track.Artists}} · {{.Track.Album}} · {{minutes .Track.Duration}}</small>
+      {{if .LastError}}<br><small class="warn">{{.LastError}}</small>{{end}}</td>
+    <td>{{.State}}{{if .Attempts}}<br><small class="muted">{{.Attempts}} tries</small>{{end}}</td>
+    <td>
+      {{$id := .ID}}
+      {{if eq .State "review"}}
+        {{range $i, $c := .Candidates}}
+        <form method="post" action="/songs/{{$id}}/pick" style="display:block">
+          <input type="hidden" name="candidate" value="{{$i}}">
+          <button class="quiet">Take</button> <a href="{{$c.URL}}" rel="noreferrer" target="_blank">{{$c.Title}}</a>
+          <small class="muted">{{$c.Channel}} · {{minutes $c.Duration}} · score {{printf "%.0f" $c.Score}}</small>
+        </form>
+        {{end}}
+      {{end}}
+      {{if or (eq .State "review") (eq .State "failed") (eq .State "waiting")}}
+      <form method="post" action="/songs/{{$id}}/pick" style="display:block">
+        <input name="url" placeholder="https://music.youtube.com/watch?v=…" size="34"> <button class="quiet">Use this</button>
+      </form>
+      {{end}}
+      {{if or (eq .State "failed") (eq .State "skipped") (eq .State "review")}}<form method="post" action="/songs/{{$id}}/retry"><button class="quiet">Search again</button></form>{{end}}
+      {{if ne .State "skipped"}}<form method="post" action="/songs/{{$id}}/skip"><button class="quiet">Skip</button></form>{{end}}
+    </td>
+  </tr>
+  {{else}}
+  <tr><td colspan="3" class="muted">Nothing waiting.</td></tr>
+  {{end}}
+</table>
+<h3>Recently fetched</h3>
+<table>
+  {{range .Recent}}
+  <tr><td>{{.Track.Title}} <small class="muted">{{join .Track.Artists}}</small></td><td><small class="muted">{{.Path}}</small></td>
+  <td>{{if .SourceURL}}<a href="{{.SourceURL}}" rel="noreferrer" target="_blank">source</a>{{end}}</td></tr>
+  {{else}}
+  <tr><td class="muted">Nothing yet.</td></tr>
+  {{end}}
+</table>
+{{template "foot"}}

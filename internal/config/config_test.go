@@ -14,11 +14,14 @@ auth:
   trusted_proxies: [unix, 192.0.2.1, 198.51.100.0/24]
 providers:
   spotify: { client_id: abc }
+navidrome: { url: http://navidrome:4533 }
 people:
   - name: anna
     admin: true
+    library: /music/anna
   - name: ben
     navidrome: { user: benjamin }
+    library: /music/ben
 proxy:
   default: http://192.0.2.10:3128
   providers: { spotify: direct }
@@ -58,7 +61,7 @@ func TestProxyForAllProviders(t *testing.T) {
 
 func TestRefused(t *testing.T) {
 	for name, change := range map[string][2]string{
-		"unknown key":    {"auth:", "sources: [youtube]\nauth:"},
+		"unknown key":    {"auth:", "covers: {}\nauth:"},
 		"no trust":       {"trusted_proxies: [unix, 192.0.2.1, 198.51.100.0/24]", "trusted_proxies: []"},
 		"bad trust":      {"192.0.2.1,", "somewhere,"},
 		"no header":      {"header: Remote-User", "header: \"\""},
@@ -67,6 +70,12 @@ func TestRefused(t *testing.T) {
 		"bad proxy":      {"default: http://192.0.2.10:3128", "default: socks5://192.0.2.10"},
 		"no client id":   {"client_id: abc", "client_id: \"\""},
 		"bad public url": {"https://spool.example.org/", "spool.example.org"},
+		"no library":     {"library: /music/ben", "library: music/ben"},
+		"no navidrome":   {"url: http://navidrome:4533", "url: navidrome"},
+		"bad source":     {"auth:", "sources: [soundcloud]\nauth:"},
+		"bad bitrate":    {"auth:", "audio: { bitrate: 320 }\nauth:"},
+		"short interval": {"auth:", "sync: { interval: 1m }\nauth:"},
+		"not shared":     {"auth:", "library: { shared: false }\nauth:"},
 	} {
 		if _, err := Parse([]byte(strings.Replace(valid, change[0], change[1], 1))); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -83,5 +92,20 @@ func TestParseTrusted(t *testing.T) {
 	}
 	if tr, err := ParseTrusted("unix"); err != nil || !tr.Unix {
 		t.Errorf("unix: %+v %v", tr, err)
+	}
+}
+
+func TestDefaultsAndPassword(t *testing.T) {
+	c, err := Parse([]byte(valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Match.Auto != 68 || c.Audio.Bitrate != 192 || len(c.Sources) != 2 || !c.Shared() || !c.LyricsOn() {
+		t.Errorf("%+v", c)
+	}
+	p, _ := c.Person("ben")
+	t.Setenv("SPOOL_NAVIDROME_PASSWORD_BEN", "secret")
+	if pw, err := p.NavidromePassword(); err != nil || pw != "secret" {
+		t.Errorf("%q %v", pw, err)
 	}
 }

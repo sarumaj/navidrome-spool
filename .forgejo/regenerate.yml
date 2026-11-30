@@ -1,0 +1,14 @@
+# The regenerate bot commits these generated files on Renovate's branches, so that the checks
+# of test.yml that compare them pass: the Dockerfile's checksums for the versions Renovate
+# raised (yt-dlp, deno). It runs in the image named here, with no token in reach of the code.
+jobs:
+  checksums:
+    image: docker.io/library/alpine:3.23
+    prepare: apk add -q curl git
+    steps:
+      - run: scripts/update-checksums.sh
+        paths: Dockerfile
+        message: "chore(deps): the Dockerfile's checksums for the new versions"
+        when:
+          - Dockerfile "YTDLP_VERSION"
+          - Dockerfile "DENO_VERSION"

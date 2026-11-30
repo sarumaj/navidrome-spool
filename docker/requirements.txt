@@ -1,0 +1,9 @@
+# yt-dlp's optional libraries the image installs (its "default" extra without the curl
+# backend): Brotli and certifi for HTTP, mutagen for embedding, pycryptodomex and websockets for
+# some sites, requests for its HTTP handler.
+brotli==1.2.1
+certifi==2026.11.20
+mutagen==1.48.1
+pycryptodomex==3.24.2
+websockets==17.4
+requests==2.34.2

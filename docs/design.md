@@ -256,7 +256,8 @@ A source finds candidates for a track and downloads one. Sources, in order:
    "Topic" uploads are the album audio, the best match for album tracks.
 2. **YouTube** (`ytsearchN:`), as TrackKeep: query 1 is the title, up to three artists and the
    album; query 2 the title, two artists and "official audio".
-3. **JioSaavn** (its autocomplete API, then yt-dlp's extractor), as TrackKeep.
+3. **JioSaavn** (its autocomplete API, then yt-dlp's extractor), as TrackKeep. Not built yet:
+   YouTube Music and YouTube find most songs.
 
 Sources are an interface (`Search(track) []Candidate`, `Download(candidate, dir)
 path`), so another (Bandcamp) is one file, each on or off in the configuration.
@@ -360,7 +361,8 @@ The template is configurable. A song without an album (a single from YouTube) go
 **A song several people want** is downloaded once. By default it is filed in the library of the
 first person who wanted it; the others' playlists and stars point to the same song, which works
 when every person may see every library (Navidrome's per-user library access). With
-`library.shared: false`, each person gets a copy.
+`library.shared: false`, each person would get a copy (not built yet; the configuration refuses
+it).
 
 **Removals:** a song that leaves a playlist leaves the Navidrome playlist. Its file stays unless
 no playlist or favourite of anyone wants it any more and `library.prune` is on (off by default).
@@ -513,7 +515,8 @@ ytdlp: { path: /usr/local/bin/yt-dlp, js_runtime: deno }
   runtime; yt-dlp at a pinned version, mountable over. Non-root, read-only root, the data and
   music folders writable. The binaries alone for those who run it without a container.
 - **Health:** `/healthz` (the database, the scheduler's last tick).
-- **Metrics** (`/metrics`, Prometheus): queue length by state, downloads by source and result,
+- **Metrics** (`/metrics`, Prometheus, on an address of its own, `metrics.listen`, as it names
+  the people): queue length by state, downloads by source and result,
   connections per provider needing sign-in, last successful sync per person and provider, proxy
   up, yt-dlp version.
 - **Logs:** JSON lines with the person and the song's ids; never a token.

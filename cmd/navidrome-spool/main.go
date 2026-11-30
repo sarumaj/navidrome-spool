@@ -21,9 +21,13 @@ import (
 	"time"
 
 	"git.ciepiela.org/dawid/navidrome-spool/internal/config"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/engine"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/metadata"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/navidrome"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/secret"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/source"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/store"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/web"
 )
@@ -97,6 +101,32 @@ func listen(address string) (net.Listener, bool, error) {
 	return l, false, err
 }
 
+// newEngine builds the engine: yt-dlp through the sources' proxy, the metadata services
+// through theirs, Navidrome directly as each person.
+func newEngine(c *config.Config, db *store.Store, box *secret.Box, ps map[string]provider.Provider, log *slog.Logger) (*engine.Engine, error) {
+	metaClient, err := provider.Client(c.Proxy.ForMetadata())
+	if err != nil {
+		return nil, err
+	}
+	ndClient, err := provider.Client("")
+	if err != nil {
+		return nil, err
+	}
+	e := engine.New()
+	e.Config, e.Store, e.Box, e.Providers, e.Log = c, db, box, ps, log
+	e.Source = &source.YtDlp{Path: c.YtDlp.Path, JSRuntime: c.YtDlp.JSRuntime, Proxy: c.Proxy.ForSources(),
+		SearchTimeout: 30 * time.Second, DownloadTimeout: 10 * time.Minute}
+	e.Meta = metadata.New(metaClient, version, c.MusicBrainz.Contact, c.LyricsOn())
+	e.Navidrome = func(p config.Person) (engine.Navidrome, error) {
+		password, err := p.NavidromePassword()
+		if err != nil {
+			return nil, err
+		}
+		return &navidrome.Client{URL: c.Navidrome.URL, User: p.Navidrome.User, Password: password, HTTP: ndClient}, nil
+	}
+	return e, nil
+}
+
 func serve(ctx context.Context, path, secretText string, log *slog.Logger) error {
 	c, err := config.Load(path)
 	if err != nil {
@@ -122,17 +152,34 @@ func serve(ctx context.Context, path, secretText string, log *slog.Logger) error
 	if err != nil {
 		return err
 	}
-	server := &web.Server{Config: c, Store: db, Box: box, Providers: ps, Unix: unix, Log: log}
+	eng, err := newEngine(c, db, box, ps, log)
+	if err != nil {
+		return err
+	}
+	server := &web.Server{Config: c, Store: db, Box: box, Providers: ps, Engine: eng, Unix: unix, Log: log}
 	handler, err := server.Handler()
 	if err != nil {
 		return err
 	}
 	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	servers := []*http.Server{httpServer}
+	if c.Metrics.Listen != "" {
+		ml, err := net.Listen("tcp", c.Metrics.Listen)
+		if err != nil {
+			return err
+		}
+		metrics := &http.Server{Handler: server.MetricsHandler(), ReadHeaderTimeout: 10 * time.Second}
+		servers = append(servers, metrics)
+		go func() { _ = metrics.Serve(ml) }()
+	}
+	go eng.Run(ctx)
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = httpServer.Shutdown(shutdown)
+		for _, s := range servers {
+			_ = s.Shutdown(shutdown)
+		}
 	}()
 	log.Info("listening", "address", c.Listen, "version", version)
 	if err := httpServer.Serve(listener); !errors.Is(err, http.ErrServerClosed) {

@@ -21,11 +21,16 @@ type Track struct {
 	AlbumArtists []string
 	TrackNumber  int
 	DiscNumber   int
-	Duration     time.Duration
-	ReleaseDate  string // as the provider gives it: YYYY, YYYY-MM or YYYY-MM-DD
-	ISRC         string
-	CoverURL     string
-	AddedAt      time.Time
+	DiscTotal    int // 0 when unknown
+	TrackTotal   int // 0 when unknown
+	// Album and artist ids at the provider, for album and artist lookups.
+	AlbumID     string
+	ArtistIDs   []string
+	Duration    time.Duration
+	ReleaseDate string // as the provider gives it: YYYY, YYYY-MM or YYYY-MM-DD
+	ISRC        string
+	CoverURL    string
+	AddedAt     time.Time
 	// Unavailable says why the row has no song to fetch ("local file", "removed", ...); empty
 	// for a song.
 	Unavailable string
@@ -78,6 +83,11 @@ type OAuth interface {
 	AuthURL(redirect, state, challenge string) string
 	// Exchange trades the callback's code for a token.
 	Exchange(ctx context.Context, redirect, code, verifier string) (Token, error)
+}
+
+// ArtistImager is a provider that has artists' pictures.
+type ArtistImager interface {
+	ArtistImage(ctx context.Context, conn *Conn, artistID string) (string, error)
 }
 
 // Client is an HTTP client through the proxy (empty: directly).
