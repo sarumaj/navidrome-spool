@@ -6,6 +6,17 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.2.0 - 2026-11-30
+
+### Added
+
+- live progress, counters that follow, and the confirmation before keeping music
+- a new look, and a queue that says what each song waits for
+
+### Fixed
+
+- ticks that stick, a queue nobody's song cannot hold, and Navidrome's lost playlists
+
 ## 0.1.0 - 2026-11-30
 
 ### Added
