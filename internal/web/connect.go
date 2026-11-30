@@ -34,9 +34,8 @@ func (s *Server) connectForm(w http.ResponseWriter, r *http.Request) {
 	token, err := f.Connect(r.Context(), values)
 	var input *provider.ErrInput
 	if errors.As(err, &input) {
-		w.WriteHeader(http.StatusBadRequest)
-		s.render(w, "connect.html", map[string]any{"Person": person.Name, "Provider": f.Name(), "Display": f.Display(),
-			"Fields": f.Fields(), "Error": input.Message})
+		s.page(w, r, http.StatusBadRequest, "connect.html", "Connect "+f.Display(), "library",
+			map[string]any{"Provider": f.Name(), "Display": f.Display(), "Fields": f.Fields(), "Error": input.Message})
 		return
 	}
 	if err != nil {
@@ -53,7 +52,7 @@ func (s *Server) connectForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Log.Info("connected", "person", person.Name, "provider", f.Name())
-	http.Redirect(w, r, s.Config.PublicURL+"/", http.StatusSeeOther)
+	s.back(w, r, "/", "connected")
 }
 
 // upload takes a playlist file (Exportify CSV, JSPF, XSPF, M3U), keeps it as the person's and
@@ -102,7 +101,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Log.Info("uploaded", "person", person.Name, "songs", len(tracks))
 	s.Engine.RequestSync(person.Name)
-	http.Redirect(w, r, s.Config.PublicURL+"/", http.StatusSeeOther)
+	s.back(w, r, "/", "uploaded")
 }
 
 func (s *Server) deleteUpload(w http.ResponseWriter, r *http.Request) {
@@ -125,5 +124,5 @@ func (s *Server) deleteUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Engine.RequestSync(person.Name)
-	http.Redirect(w, r, s.Config.PublicURL+"/", http.StatusSeeOther)
+	s.back(w, r, "/", "upload-off")
 }

@@ -137,6 +137,7 @@ func (d *Deezer) Playlists(ctx context.Context, conn *provider.Conn) ([]provider
 			Tracks   int    `json:"nb_tracks"`
 			Checksum string `json:"checksum"`
 			Loved    bool   `json:"is_loved_track"`
+			Picture  string `json:"picture_medium"`
 			Creator  struct {
 				ID   int64  `json:"id"`
 				Name string `json:"name"`
@@ -150,7 +151,7 @@ func (d *Deezer) Playlists(ctx context.Context, conn *provider.Conn) ([]provider
 				continue // the favourites, read as such
 			}
 			out = append(out, provider.Playlist{ID: strconv.FormatInt(p.ID, 10), Name: p.Title, Owner: p.Creator.Name,
-				Version: p.Checksum, Total: p.Tracks, Readable: true})
+				Version: p.Checksum, Total: p.Tracks, Readable: true, Image: p.Picture})
 		}
 		next = page.Next
 	}

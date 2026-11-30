@@ -3,25 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.}} · navidrome-spool</title>
+<title>{{.Title}} · spool</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<style>
-:root { color-scheme: light dark; --muted: #6b7280; --line: #d1d5db; --accent: #2563eb; }
-body { font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 0 auto; padding: 1rem; }
-header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
-header a { color: inherit; text-decoration: none; font-weight: 600; }
-.muted { color: var(--muted); }
-.warn { color: #b45309; }
-table { border-collapse: collapse; width: 100%; }
-td, th { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-a.button, button { display: inline-block; padding: .35rem .8rem; border: 1px solid var(--accent); border-radius: .4rem; background: var(--accent); color: #fff; text-decoration: none; font: inherit; cursor: pointer; }
-button.quiet { background: transparent; color: var(--accent); }
-form { display: inline; }
-</style>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="topbar">
+  <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32"><span>spool</span></a>
+  <nav class="nav" aria-label="Main">
+    <a href="/" {{if eq .Nav "library"}}aria-current="page"{{end}}>Library</a>
+    <a href="/queue" {{if eq .Nav "queue"}}aria-current="page"{{end}}>Queue{{if .ReviewCount}} <span class="count" title="{{.ReviewCount}} songs need your choice">{{.ReviewCount}}<span class="visually-hidden"> need your choice</span></span>{{end}}</a>
+  </nav>
+  <div class="user"><span class="avatar" aria-hidden="true">{{initial .Person}}</span><span>{{.Person}}</span></div>
+</header>
+<main id="main" class="page">
+{{with .Flash}}<div class="notice ok" role="status"><p>{{.}}</p></div>{{end}}
 {{end}}
-{{define "top"}}<header><a href="/">navidrome-spool</a><span class="muted">{{.}}</span></header>{{end}}
-{{define "foot"}}</body>
+{{define "foot"}}</main>
+</body>
 </html>
 {{end}}
+{{define "fetching"}}{{with .}}<div class="panel now" role="status">
+  <span class="pulse" aria-hidden="true"></span>
+  <div><strong>Now {{.Step}}: {{.Song.Track.Title}}</strong>
+    <p class="muted small">{{join .Song.Track.Artists}}{{with .Song.Track.Album}} · {{.}}{{end}} · started {{ago .Started}}</p></div>
+</div>{{end}}{{end}}
+{{define "songcell"}}<div class="song">
+  {{if .CoverURL}}<img src="{{.CoverURL}}" alt="" width="40" height="40" loading="lazy">{{else}}<span class="thumb" aria-hidden="true"></span>{{end}}
+  <div><div class="title">{{.Title}}</div><div class="sub">{{join .Artists}}{{with .Album}} · {{.}}{{end}}</div></div>
+</div>{{end}}

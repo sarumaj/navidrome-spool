@@ -11,14 +11,13 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
-	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +31,11 @@ import (
 //go:embed templates/*.html
 var templateFiles embed.FS
 
+// static are the stylesheet and the script, served at /static/.
+//
+//go:embed static
+var static embed.FS
+
 // icon is the app's icon (two spools), for a start page's tile.
 //
 //go:embed templates/icon.svg
@@ -44,6 +48,28 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	},
 	"inc":  func(i int) int { return i + 1 },
 	"join": func(s []string) string { return strings.Join(s, ", ") },
+	"ago":  ago,
+	"songs": func(n int) string {
+		if n == 1 {
+			return "1 song"
+		}
+		return strconv.Itoa(n) + " songs"
+	},
+	"in": until,
+	"initial": func(s string) string {
+		for _, r := range s {
+			return string(r)
+		}
+		return "?"
+	},
+	"youtubeThumb": youtubeThumb,
+	"plain":        plainError,
+	"pct": func(n, of int) int {
+		if of <= 0 {
+			return 0
+		}
+		return n * 100 / of
+	},
 }).ParseFS(templateFiles, "templates/*.html"))
 
 // Server is the web UI.
@@ -100,6 +126,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /songs/{id}/{action}", s.songAction)
 	outer := http.NewServeMux()
 	outer.HandleFunc("GET /healthz", s.healthz)
+	outer.Handle("GET /static/", http.FileServerFS(static))
 	outer.HandleFunc("GET /icon.svg", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Header().Set("Cache-Control", "public, max-age=86400")
@@ -112,7 +139,7 @@ func (s *Server) Handler() (http.Handler, error) {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		next.ServeHTTP(w, r)
@@ -183,16 +210,47 @@ func (s *Server) redirectURL(name string) string {
 	return s.Config.PublicURL + "/connect/" + url.PathEscape(name) + "/callback"
 }
 
-func (s *Server) render(w http.ResponseWriter, name string, data any) {
+// page renders a template with what every page shows: the title, the navigation's current
+// entry, the person, how many songs wait for their choice, and a message after an action.
+func (s *Server) page(w http.ResponseWriter, r *http.Request, status int, name, title, nav string, data map[string]any) {
+	person := personOf(r)
+	if data == nil {
+		data = map[string]any{}
+	}
+	data["Title"], data["Nav"], data["Person"] = title, nav, person.Name
+	if counts, err := s.Store.Counts(r.Context(), person.Name); err == nil {
+		data["ReviewCount"] = counts[store.Review]
+	}
+	if msg, ok := flashes[r.URL.Query().Get("done")]; ok {
+		data["Flash"] = msg
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	if err := templates.ExecuteTemplate(w, name, data); err != nil {
 		s.Log.Error("render", "template", name, "error", err)
 	}
 }
 
+// flashes are the messages a redirect after an action asks for (?done=<key>).
+var flashes = map[string]string{
+	"picks":      "Saved. spool reads the lists now; their songs come one after the other.",
+	"sync":       "Syncing now: spool reads your lists and brings Navidrome up to date.",
+	"connected":  "Connected.",
+	"removed":    "Disconnected. What came in stays in your library.",
+	"uploaded":   "Uploaded and kept: its songs come one after the other.",
+	"upload-off": "The file is removed, and its playlist is no longer kept.",
+	"picked":     "Taken: that upload is fetched next.",
+	"skipped":    "Skipped: spool will not fetch this song.",
+	"retry":      "spool searches for the song again.",
+	"restored":   "Restored as a playlist of its own.",
+}
+
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, message string) {
-	w.WriteHeader(status)
-	s.render(w, "error.html", map[string]any{"Person": personOf(r).Name, "Message": message})
+	s.page(w, r, status, "error.html", "Something went wrong", "", map[string]any{"Message": message})
+}
+
+func (s *Server) back(w http.ResponseWriter, r *http.Request, path, done string) {
+	http.Redirect(w, r, s.Config.PublicURL+path+"?done="+done, http.StatusSeeOther)
 }
 
 func (s *Server) conn(ctx context.Context, person, name string) (*provider.Conn, error) {
@@ -201,74 +259,6 @@ func (s *Server) conn(ctx context.Context, person, name string) (*provider.Conn,
 
 func (s *Server) signInLost(ctx context.Context, person, name string, err error) {
 	s.Engine.SignInLost(ctx, person, name, err)
-}
-
-type providerView struct {
-	Name, Display string
-	Builtin       bool // files: no connecting
-	Uploads       []store.Upload
-	Connected     bool
-	NeedsSignIn   bool
-	Account       string
-	Playlists     []provider.Playlist
-	// Picked holds the person's picks by list; nil for a list not picked (a template's index of
-	// a missing key gives nil, so "if" is false: a struct value would count as true).
-	Picked map[string]*store.Pick
-	Error  string
-}
-
-func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	person := personOf(r)
-	names := make([]string, 0, len(s.Providers))
-	for name := range s.Providers {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	picks, err := s.Store.Picks(r.Context(), person.Name)
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, "The picks could not be read.")
-		return
-	}
-	counts, _ := s.Store.Counts(r.Context(), person.Name)
-	views := make([]providerView, 0, len(names))
-	for _, name := range names {
-		p := s.Providers[name]
-		v := providerView{Name: name, Display: p.Display(), Picked: map[string]*store.Pick{}}
-		for i := range picks {
-			if picks[i].Provider == name {
-				v.Picked[picks[i].List] = &picks[i]
-			}
-		}
-		_, v.Builtin = p.(provider.Builtin)
-		conn, c, err := s.Engine.Conn(r.Context(), person.Name, name)
-		if v.Builtin {
-			uploads, uerr := s.Store.Uploads(r.Context(), person.Name, false)
-			if uerr != nil {
-				s.fail(w, r, http.StatusInternalServerError, "The uploads could not be read.")
-				return
-			}
-			conn, c, err, v.Uploads = &provider.Conn{Person: person.Name}, store.Connection{Status: store.StatusOK}, nil, uploads
-		}
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-		case err != nil:
-			v.Error = "the stored sign-in cannot be read; connect again"
-		default:
-			v.Connected, v.Account, v.NeedsSignIn = true, c.Account, c.Status == store.StatusNeedsSignIn
-			if !v.NeedsSignIn {
-				v.Playlists, err = p.Playlists(r.Context(), conn)
-				if err != nil {
-					s.signInLost(r.Context(), person.Name, name, err)
-					v.NeedsSignIn = errors.Is(err, provider.ErrSignIn)
-					v.Error = "the playlists could not be read: " + err.Error()
-					s.Log.Warn("playlists", "person", person.Name, "provider", name, "error", err)
-				}
-			}
-		}
-		views = append(views, v)
-	}
-	s.render(w, "home.html", map[string]any{"Person": person.Name, "Providers": views, "Counts": counts,
-		"Favourites": store.Favourites, "LastSync": s.Engine.LastSync(person.Name), "ProxyUp": s.Engine.ProxyUp.Load()})
 }
 
 func (s *Server) oauth(w http.ResponseWriter, r *http.Request) (provider.OAuth, bool) {
@@ -289,7 +279,8 @@ func random(n int) string {
 // verifier, kept sealed in the database for ten minutes; for a form provider its form.
 func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
 	if f, ok := s.Providers[r.PathValue("provider")].(provider.Form); ok {
-		s.render(w, "connect.html", map[string]any{"Person": personOf(r).Name, "Provider": f.Name(), "Display": f.Display(), "Fields": f.Fields()})
+		s.page(w, r, http.StatusOK, "connect.html", "Connect "+f.Display(), "library",
+			map[string]any{"Provider": f.Name(), "Display": f.Display(), "Fields": f.Fields()})
 		return
 	}
 	p, ok := s.oauth(w, r)
@@ -352,7 +343,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Log.Info("connected", "person", person.Name, "provider", p.Name())
-	http.Redirect(w, r, s.Config.PublicURL+"/", http.StatusSeeOther)
+	s.back(w, r, "/", "connected")
 }
 
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
@@ -371,10 +362,10 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Log.Info("disconnected", "person", person.Name, "provider", name)
-	http.Redirect(w, r, s.Config.PublicURL+"/", http.StatusSeeOther)
+	s.back(w, r, "/", "removed")
 }
 
-// tracks shows a list of songs read by fetch from the person's connection.
+// tracks shows a list's songs as the provider has them, with each one's state in spool.
 func (s *Server) tracks(w http.ResponseWriter, r *http.Request, title string, fetch func(provider.Provider, *provider.Conn) ([]provider.Track, error)) {
 	person := personOf(r)
 	name := r.PathValue("provider")
@@ -394,20 +385,42 @@ func (s *Server) tracks(w http.ResponseWriter, r *http.Request, title string, fe
 		s.fail(w, r, http.StatusBadGateway, "The songs could not be read: "+err.Error())
 		return
 	}
+	ids := make([]string, 0, len(list))
 	available := 0
 	for _, t := range list {
+		ids = append(ids, t.ID)
 		if t.Unavailable == "" {
 			available++
 		}
 	}
-	s.render(w, "tracks.html", map[string]any{
-		"Person": person.Name, "Provider": p.Display(), "Title": title, "Tracks": list, "Available": available,
+	states, err := s.Store.StatesOf(r.Context(), name, ids)
+	if err != nil {
+		s.fail(w, r, http.StatusInternalServerError, "The songs' states could not be read.")
+		return
+	}
+	cover := ""
+	for _, t := range list {
+		if t.CoverURL != "" {
+			cover = t.CoverURL
+			break
+		}
+	}
+	s.page(w, r, http.StatusOK, "tracks.html", title, "library", map[string]any{
+		"Provider": p.Display(), "Heading": title, "Tracks": list, "States": states, "Available": available, "Cover": cover,
 	})
 }
 
 func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	s.tracks(w, r, "Playlist", func(p provider.Provider, c *provider.Conn) ([]provider.Track, error) {
+	title := "Playlist"
+	if picks, err := s.Store.Picks(r.Context(), personOf(r).Name); err == nil {
+		for _, pk := range picks {
+			if pk.Provider == r.PathValue("provider") && pk.List == id {
+				title = pk.Name
+			}
+		}
+	}
+	s.tracks(w, r, title, func(p provider.Provider, c *provider.Conn) ([]provider.Track, error) {
 		return p.Items(r.Context(), c, id)
 	})
 }

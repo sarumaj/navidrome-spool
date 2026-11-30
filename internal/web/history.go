@@ -65,8 +65,8 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	if p, ok := s.Providers[name]; ok {
 		display = p.Display()
 	}
-	s.render(w, "history.html", map[string]any{"Person": person.Name, "Provider": name, "Display": display,
-		"List": list, "Name": snaps[0].Name, "Changes": changes(snaps)})
+	s.page(w, r, http.StatusOK, "history.html", snaps[0].Name+" · history", "library", map[string]any{
+		"Provider": name, "Display": display, "List": list, "Name": snaps[0].Name, "Changes": changes(snaps)})
 }
 
 func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) (store.Snapshot, bool) {
@@ -127,5 +127,5 @@ func (s *Server) restoreSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Engine.RequestSync(person.Name)
-	http.Redirect(w, r, s.Config.PublicURL+"/", http.StatusSeeOther)
+	s.back(w, r, "/", "restored")
 }

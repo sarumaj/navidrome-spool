@@ -468,3 +468,56 @@ func (s *Store) RemovePick(ctx context.Context, person, providerName, list strin
 	_, err := s.db.ExecContext(ctx, `DELETE FROM wants WHERE person = ? AND provider = ? AND list = ?`, person, providerName, list)
 	return err
 }
+
+// ListCounts are a person's picked lists' songs by state: list key (provider + "/" + list) to
+// state to count.
+func (s *Store) ListCounts(ctx context.Context, person string) (map[string]map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT wants.provider, wants.list, songs.state, COUNT(*) FROM wants
+		JOIN songs ON songs.id = wants.song WHERE wants.person = ? GROUP BY wants.provider, wants.list, songs.state`, person)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]map[string]int{}
+	for rows.Next() {
+		var p, l, st string
+		var n int
+		if err := rows.Scan(&p, &l, &st, &n); err != nil {
+			return nil, err
+		}
+		key := p + "/" + l
+		if out[key] == nil {
+			out[key] = map[string]int{}
+		}
+		out[key][st] = n
+	}
+	return out, rows.Err()
+}
+
+// StatesOf returns the state of the songs a provider's ids are (only those spool knows).
+func (s *Store) StatesOf(ctx context.Context, providerName string, ids []string) (map[string]Song, error) {
+	out := map[string]Song{}
+	for _, id := range ids {
+		song, err := scanSong(s.db.QueryRowContext(ctx, `SELECT `+prefixed("songs.", songColumns)+` FROM song_ids
+			JOIN songs ON songs.id = song_ids.song WHERE song_ids.provider = ? AND song_ids.provider_id = ?`, providerName, id))
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id] = song
+	}
+	return out, nil
+}
+
+// Waiting counts the songs in line now (their time has come) and those waiting for a later try,
+// of the lists of a person ("" for everyone's).
+func (s *Store) Waiting(ctx context.Context, person string) (now, later int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(CASE WHEN next_try <= ? THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN next_try > ? THEN 1 ELSE 0 END), 0)
+		FROM songs WHERE state = ? AND EXISTS (SELECT 1 FROM wants JOIN picks USING (person, provider, list)
+		WHERE wants.song = songs.id AND (? = '' OR wants.person = ?))`,
+		s.now().Unix(), s.now().Unix(), Waiting, person, person).Scan(&now, &later)
+	return now, later, err
+}

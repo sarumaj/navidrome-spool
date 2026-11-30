@@ -49,6 +49,7 @@ func (e *Engine) worker(ctx context.Context) {
 			continue
 		}
 		fetched := e.Fetch(ctx, song)
+		e.setCurrent(nil, "")
 		if !fetched {
 			continue
 		}
@@ -77,6 +78,7 @@ func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 		return false
 	}
 	log := e.log().With("song", song.ID, "title", song.Track.Title)
+	e.setCurrent(&song, "searching")
 	// What the provider left out (an album, a length, an ISRC), from MusicBrainz, before the
 	// search: it scores better and files better.
 	if e.Meta != nil && (song.Track.Album == "" || song.Track.Duration == 0 || (song.Track.ISRC == "" && song.Track.MBID != "")) {
@@ -113,6 +115,7 @@ func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 		}
 	}
 	dir := filepath.Join(owner.Library, staging)
+	e.setCurrent(&song, "downloading")
 	var file string
 	var used match.Candidate
 	for i, c := range cands {
@@ -137,6 +140,7 @@ func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 		e.failed(ctx, song, err)
 		return true
 	}
+	e.setCurrent(&song, "tagging")
 	path, err := e.finish(ctx, song, owner, providerName, file, used)
 	if err != nil {
 		_ = os.Remove(file)
