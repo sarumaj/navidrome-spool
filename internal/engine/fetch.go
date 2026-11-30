@@ -73,6 +73,15 @@ func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 		return false
 	}
 	log := e.log().With("song", song.ID, "title", song.Track.Title)
+	// What the provider left out (an album, a length, an ISRC), from MusicBrainz, before the
+	// search: it scores better and files better.
+	if e.Meta != nil && (song.Track.Album == "" || song.Track.Duration == 0 || (song.Track.ISRC == "" && song.Track.MBID != "")) {
+		if enriched, err := e.Meta.Enrich(ctx, song.Track); err != nil {
+			log.Info("musicbrainz", "error", err)
+		} else {
+			song.Track = enriched
+		}
+	}
 	var cands []match.Candidate
 	if song.SourceURL != "" {
 		// A person picked the upload.
@@ -294,7 +303,7 @@ func (e *Engine) artistImage(ctx context.Context, owner config.Person, providerN
 	if !ok {
 		return
 	}
-	conn, _, err := e.Conn(ctx, owner.Name, providerName)
+	conn, err := e.OpenConn(ctx, owner.Name, providerName)
 	if err != nil {
 		return
 	}
@@ -340,21 +349,24 @@ func (e *Engine) Adopt(ctx context.Context, person config.Person) error {
 		if err != nil {
 			return nil //nolint:nilerr // not an Opus file spool can read: left alone
 		}
-		id := firstOf(c, "SPOOL_SPOTIFY_TRACK_ID", "TRACKKEEP:TRACK_ID", "SPOTIFYBU:TRACK_ID")
-		if id == "" {
+		ids := identities(c)
+		if len(ids) == 0 {
 			return nil
 		}
 		rel, err := filepath.Rel(person.Library, path)
 		if err != nil {
 			return nil //nolint:nilerr // cannot happen inside the walk
 		}
-		t := provider.Track{ID: id, Title: c.Get("TITLE"), Album: c.Get("ALBUM"), ISRC: firstOf(c, "ISRC", "TRACKKEEP:ISRC"),
-			Artists: c["ARTISTS"]}
+		t := provider.Track{Title: c.Get("TITLE"), Album: c.Get("ALBUM"), ISRC: firstOf(c, "ISRC", "TRACKKEEP:ISRC"),
+			MBID: c.Get("MUSICBRAINZ_TRACKID"), Artists: c["ARTISTS"]}
 		if len(t.Artists) == 0 && c.Get("ARTIST") != "" {
 			t.Artists = strings.Split(c.Get("ARTIST"), "; ")
 		}
-		if _, err := e.Store.AddKnown(ctx, "spotify", t, person.Name, rel); err != nil {
-			return err
+		for providerName, id := range ids {
+			t.ID = id
+			if _, err := e.Store.AddKnown(ctx, providerName, t, person.Name, rel); err != nil {
+				return err
+			}
 		}
 		found++
 		return ctx.Err()
@@ -363,6 +375,23 @@ func (e *Engine) Adopt(ctx context.Context, person config.Person) error {
 		e.log().Info("adopted", "person", person.Name, "songs", found)
 	}
 	return err
+}
+
+// identities are the provider ids a file's tags name: spool's SPOOL_<PROVIDER>_TRACK_ID, and
+// TrackKeep's Spotify ids.
+func identities(c tags.Comments) map[string]string {
+	ids := map[string]string{}
+	for field, values := range c {
+		if name, ok := strings.CutPrefix(field, "SPOOL_"); ok && strings.HasSuffix(name, "_TRACK_ID") && len(values) > 0 {
+			ids[strings.ToLower(strings.TrimSuffix(name, "_TRACK_ID"))] = values[0]
+		}
+	}
+	if _, ok := ids["spotify"]; !ok {
+		if id := firstOf(c, "TRACKKEEP:TRACK_ID", "SPOTIFYBU:TRACK_ID"); id != "" {
+			ids["spotify"] = id
+		}
+	}
+	return ids
 }
 
 func firstOf(c tags.Comments, fields ...string) string {

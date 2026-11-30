@@ -146,8 +146,10 @@ recording id, the provider ids already seen for the song, and last title, artist
 A song liked on Spotify and in TIDAL is one song and one download.
 
 What a provider cannot do it leaves out: a provider without favourites returns none, one
-without playlists returns none, one without ISRCs leaves the field empty (and MusicBrainz is
-asked for it, see [Metadata](#metadata)).
+without playlists returns none, one without ISRCs leaves the field empty. Before a song is
+searched, MusicBrainz fills in what is missing (album, length, ISRC, date): by the song's
+MusicBrainz id or ISRC, else by a search by artist and title that counts only a sure hit
+(a score of 90, the same title, the length within five seconds).
 
 **Connections** are stored per person and provider: OAuth refresh tokens, a user token, or just
 a public profile name, encrypted in SQLite with a key from the environment (`SPOOL_SECRET`,
@@ -226,10 +228,10 @@ who still has an app id can configure it, and OAuth is used.
 
 ### Files
 
-A playlist from a file the person uploads or a folder spool watches: Exportify's CSV (with ISRC
-and Spotify ids, the way to bring in playlists Spotify no longer lets an app read), JSPF, XSPF
-and M3U. A file can be marked as favourites. Uploading a file of the same name again replaces
-the playlist.
+A playlist from a file the person uploads: Exportify's CSV (with ISRC and Spotify ids, the way
+to bring in playlists Spotify no longer lets an app read), JSPF, XSPF and M3U, at most 8 MB and
+20,000 songs. A file can be marked as favourites. Uploading a file of the same name again
+replaces the playlist; an upload is picked at once. A watched folder is not built.
 
 ### Not planned {#not-planned}
 
@@ -558,7 +560,9 @@ ytdlp: { path: /usr/local/bin/yt-dlp, js_runtime: deno }
 5. **Review, history, take-over:** review page, manual matches, snapshots, TrackKeep's library;
    metrics, container image, first release.
 6. **Phase 2 providers:** files (Exportify CSV first: Spotify's followed playlists), TIDAL,
-   ListenBrainz, Last.fm, Deezer.
+   ListenBrainz, Last.fm, Deezer. Built 2026-11-30 against each API's documentation (TIDAL's
+   OpenAPI description 1.10.281) and tested against stand-ins; none of them has been tried
+   against the live service yet.
 
 ## Open questions
 

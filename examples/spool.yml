@@ -13,6 +13,16 @@ providers:
   # Your own app at developer.spotify.com, redirect address
   # https://spool.example.org/connect/spotify/callback, each person under User Management.
   spotify: { client_id: 0123456789abcdef0123456789abcdef }
+  # Your own app at developer.tidal.com, redirect address .../connect/tidal/callback; a secret
+  # only if the app has one (client_secret_file, or SPOOL_TIDAL_CLIENT_SECRET).
+  tidal: { client_id: abcdef0123456789 }
+  # Each person gives their user name (and a token for private playlists).
+  listenbrainz: {}
+  # Your API key from last.fm/api/account/create: SPOOL_LASTFM_API_KEY, or a file (api_key_file).
+  lastfm: {}
+  # Public profiles: each person gives their profile's link.
+  deezer: {}
+  # Uploaded playlist files need no settings: every person has them.
 # Navidrome as spool reaches it (http(s)://, or unix:/path of its socket); each person signs in
 # with their own account.
 navidrome: { url: http://navidrome:4533 }

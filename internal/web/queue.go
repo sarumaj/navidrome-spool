@@ -31,7 +31,7 @@ func (s *Server) setPicks(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "The form could not be read.")
 		return
 	}
-	conn, _, err := s.conn(r.Context(), person.Name, name)
+	conn, err := s.conn(r.Context(), person.Name, name)
 	if err != nil {
 		s.fail(w, r, http.StatusNotFound, "You are not connected to "+p.Display()+".")
 		return

@@ -99,15 +99,20 @@ func (f *Fetcher) waitTurn(ctx context.Context) error {
 }
 
 type credit struct {
+	Name   string `json:"name"`
 	Artist struct {
-		ID string `json:"id"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
 	} `json:"artist"`
+	JoinPhrase string `json:"joinphrase"`
 }
 
 type mbRecording struct {
 	ID       string   `json:"id"`
 	Title    string   `json:"title"`
 	Length   int      `json:"length"`
+	Score    int      `json:"score"`
+	ISRCs    []string `json:"isrcs"`
 	Credit   []credit `json:"artist-credit"`
 	Releases []struct {
 		ID     string   `json:"id"`
@@ -122,56 +127,111 @@ type mbRecording struct {
 	} `json:"releases"`
 }
 
-// Lookup looks the song up in MusicBrainz by its ISRC and picks the recording whose length fits and the
-// release whose title is the album's; ok is false when MusicBrainz does not know it.
-func (f *Fetcher) Lookup(ctx context.Context, t provider.Track) (IDs, bool, error) {
-	if t.ISRC == "" {
-		return IDs{}, false, nil
+// recordings asks MusicBrainz for the song's recordings: by its MusicBrainz id, else by ISRC.
+func (f *Fetcher) recordings(ctx context.Context, t provider.Track) ([]mbRecording, error) {
+	const inc = "artist-credits+releases+release-groups+isrcs"
+	var address string
+	switch {
+	case t.MBID != "":
+		address = f.MusicBrainz + "/recording/" + url.PathEscape(strings.ToLower(t.MBID)) + "?fmt=json&inc=" + inc
+	case t.ISRC != "":
+		address = f.MusicBrainz + "/isrc/" + url.PathEscape(strings.ToUpper(t.ISRC)) + "?fmt=json&inc=" + inc
+	default:
+		return nil, nil
 	}
 	if err := f.waitTurn(ctx); err != nil {
-		return IDs{}, false, err
+		return nil, err
 	}
-	b, _, err := f.get(ctx, f.MusicBrainz+"/isrc/"+url.PathEscape(strings.ToUpper(t.ISRC))+"?fmt=json&inc=artist-credits+releases+release-groups", 4<<20)
+	b, _, err := f.get(ctx, address, 4<<20)
 	if errors.Is(err, errNone) {
-		return IDs{}, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return IDs{}, false, err
+		return nil, err
+	}
+	if t.MBID != "" {
+		var r mbRecording
+		if err := json.Unmarshal(b, &r); err != nil {
+			return nil, err
+		}
+		return []mbRecording{r}, nil
+	}
+	var body struct {
+		Recordings []mbRecording `json:"recordings"`
+	}
+	err = json.Unmarshal(b, &body)
+	return body.Recordings, err
+}
+
+// search finds a recording by its artist and title (and length): for songs a provider names
+// without an ISRC or a MusicBrainz id (a playlist file, Last.fm). Only a sure hit counts.
+func (f *Fetcher) search(ctx context.Context, t provider.Track) ([]mbRecording, error) {
+	if t.Title == "" || len(t.Artists) == 0 {
+		return nil, nil
+	}
+	quote := func(s string) string { return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"` }
+	q := "recording:" + quote(t.Title) + " AND artist:" + quote(t.Artists[0])
+	if err := f.waitTurn(ctx); err != nil {
+		return nil, err
+	}
+	b, _, err := f.get(ctx, f.MusicBrainz+"/recording?fmt=json&limit=10&query="+url.QueryEscape(q), 4<<20)
+	if err != nil {
+		if errors.Is(err, errNone) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var body struct {
 		Recordings []mbRecording `json:"recordings"`
 	}
 	if err := json.Unmarshal(b, &body); err != nil {
-		return IDs{}, false, err
+		return nil, err
 	}
+	var sure []mbRecording
+	title := strings.Join(match.Normalise(t.Title), " ")
+	for _, r := range body.Recordings {
+		if r.Score >= 90 && strings.Join(match.Normalise(r.Title), " ") == title &&
+			(t.Duration == 0 || r.Length == 0 || (time.Duration(r.Length)*time.Millisecond-t.Duration).Abs() <= 5*time.Second) {
+			sure = append(sure, r)
+		}
+	}
+	return sure, nil
+}
+
+// pick chooses the recording whose length fits the track and the release whose title is the
+// album's (an official album first); ok is false when there is none.
+func pick(t provider.Track, recs []mbRecording) (rec mbRecording, ids IDs, release int, ok bool) {
 	var best *mbRecording
-	for i, r := range body.Recordings {
+	for i, r := range recs {
 		if best == nil || closer(t, r, *best) {
-			best = &body.Recordings[i]
+			best = &recs[i]
 		}
 	}
 	if best == nil {
-		return IDs{}, false, nil
+		return rec, ids, -1, false
 	}
-	ids := IDs{Recording: best.ID}
+	ids = IDs{Recording: best.ID}
 	for _, c := range best.Credit {
 		ids.Artists = append(ids.Artists, c.Artist.ID)
 	}
 	album := strings.Join(match.Normalise(t.Album), " ")
-	score := -1
-	for _, rel := range best.Releases {
+	score, release := -1, -1
+	for i, rel := range best.Releases {
 		s := 0
-		if strings.Join(match.Normalise(rel.Title), " ") == album {
-			s += 4
+		if album != "" && strings.Join(match.Normalise(rel.Title), " ") == album {
+			s += 8
 		}
 		if rel.Status == "Official" {
+			s += 2
+		}
+		if rel.Group.Type == "Album" {
 			s += 2
 		}
 		if len(t.ReleaseDate) >= 4 && strings.HasPrefix(rel.Date, t.ReleaseDate[:4]) {
 			s++
 		}
 		if s > score {
-			score = s
+			score, release = s, i
 			ids.Release, ids.ReleaseGroup = rel.ID, rel.Group.ID
 			ids.AlbumArtists = nil
 			for _, c := range rel.Credit {
@@ -179,7 +239,76 @@ func (f *Fetcher) Lookup(ctx context.Context, t provider.Track) (IDs, bool, erro
 			}
 		}
 	}
-	return ids, true, nil
+	return *best, ids, release, true
+}
+
+// Lookup looks the song up in MusicBrainz (by its MusicBrainz id, else its ISRC) and returns
+// the identifiers of the recording whose length fits and of the release that is its album;
+// ok is false when MusicBrainz does not know it.
+func (f *Fetcher) Lookup(ctx context.Context, t provider.Track) (IDs, bool, error) {
+	recs, err := f.recordings(ctx, t)
+	if err != nil || len(recs) == 0 {
+		return IDs{}, false, err
+	}
+	_, ids, _, ok := pick(t, recs)
+	return ids, ok, nil
+}
+
+// Enrich fills in what a provider left out (album, artists, length, ISRC, date, the MusicBrainz
+// id) from MusicBrainz: by the song's MusicBrainz id or ISRC, else a sure hit of a search by
+// artist and title. What the provider gave is kept.
+func (f *Fetcher) Enrich(ctx context.Context, t provider.Track) (provider.Track, error) {
+	recs, err := f.recordings(ctx, t)
+	if err == nil && len(recs) == 0 && t.MBID == "" && t.ISRC == "" {
+		recs, err = f.search(ctx, t)
+	}
+	if err != nil || len(recs) == 0 {
+		return t, err
+	}
+	rec, _, release, ok := pick(t, recs)
+	if !ok {
+		return t, nil
+	}
+	if t.MBID == "" {
+		t.MBID = rec.ID
+	}
+	if t.Title == "" {
+		t.Title = rec.Title
+	}
+	if len(t.Artists) == 0 {
+		for _, c := range rec.Credit {
+			name := c.Name
+			if name == "" {
+				name = c.Artist.Name
+			}
+			t.Artists = append(t.Artists, name)
+		}
+	}
+	if t.Duration == 0 && rec.Length > 0 {
+		t.Duration = time.Duration(rec.Length) * time.Millisecond
+	}
+	if t.ISRC == "" && len(rec.ISRCs) > 0 {
+		t.ISRC = rec.ISRCs[0]
+	}
+	if release >= 0 {
+		rel := rec.Releases[release]
+		if t.Album == "" {
+			t.Album = rel.Title
+		}
+		if t.ReleaseDate == "" {
+			t.ReleaseDate = rel.Date
+		}
+		if len(t.AlbumArtists) == 0 {
+			for _, c := range rel.Credit {
+				name := c.Name
+				if name == "" {
+					name = c.Artist.Name
+				}
+				t.AlbumArtists = append(t.AlbumArtists, name)
+			}
+		}
+	}
+	return t, nil
 }
 
 // closer says whether a is a better fit for the track than b: its length nearer.

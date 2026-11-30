@@ -1,0 +1,15 @@
+{{template "head" .Display}}{{template "top" .Person}}
+<h2>Connect {{.Display}}</h2>
+{{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
+<form method="post" action="/connect/{{.Provider}}" style="display:block">
+  {{range .Fields}}
+  <p>
+    <label>{{.Label}}{{if .Optional}} <span class="muted">(optional)</span>{{end}}<br>
+      <input name="{{.Name}}" {{if .Secret}}type="password" autocomplete="off"{{end}} size="40" {{if not .Optional}}required{{end}}>
+    </label>
+    {{if .Help}}<br><small class="muted">{{.Help}}</small>{{end}}
+  </p>
+  {{end}}
+  <p><button>Connect</button> <a href="/">Back</a></p>
+</form>
+{{template "foot"}}

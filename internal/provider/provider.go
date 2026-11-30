@@ -29,6 +29,7 @@ type Track struct {
 	Duration    time.Duration
 	ReleaseDate string // as the provider gives it: YYYY, YYYY-MM or YYYY-MM-DD
 	ISRC        string
+	MBID        string // the MusicBrainz recording id, when the provider has it
 	CoverURL    string
 	AddedAt     time.Time
 	// Unavailable says why the row has no song to fetch ("local file", "removed", ...); empty
@@ -49,18 +50,21 @@ type Playlist struct {
 	Why      string
 }
 
-// Token is what a connection holds after signing in.
+// Token is what a connection holds: an OAuth sign-in (Access, Refresh, Expiry), or a profile
+// (User, and Access for a user token where the provider has one).
 type Token struct {
 	Access  string    `json:"access"`
 	Refresh string    `json:"refresh"`
 	Expiry  time.Time `json:"expiry"`
+	User    string    `json:"user,omitempty"`
 }
 
 // Conn is a person's connection to a provider. Save is called with a new token whenever the
 // provider refreshed it, so that it is kept.
 type Conn struct {
-	Token Token
-	Save  func(context.Context, Token) error
+	Person string
+	Token  Token
+	Save   func(context.Context, Token) error
 }
 
 // ErrSignIn means the provider refused the connection's tokens: the person signs in again.
@@ -84,6 +88,32 @@ type OAuth interface {
 	// Exchange trades the callback's code for a token.
 	Exchange(ctx context.Context, redirect, code, verifier string) (Token, error)
 }
+
+// Field is one field of a provider's connect form.
+type Field struct {
+	Name, Label, Help string
+	Secret            bool // a password field, never shown again
+	Optional          bool
+}
+
+// Form is a provider whose connection is a form (a profile name, a user token): no OAuth.
+type Form interface {
+	Provider
+	Fields() []Field
+	// Connect checks the values (asking the provider) and returns the connection's token.
+	Connect(ctx context.Context, values map[string]string) (Token, error)
+}
+
+// Builtin is a provider every person has without connecting (files they upload).
+type Builtin interface {
+	Provider
+	Builtin()
+}
+
+// ErrInput is a connect form's value the provider does not accept; its text is for the person.
+type ErrInput struct{ Message string }
+
+func (e *ErrInput) Error() string { return e.Message }
 
 // ArtistImager is a provider that has artists' pictures.
 type ArtistImager interface {

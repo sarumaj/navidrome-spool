@@ -12,14 +12,31 @@
 {{range .Providers}}
 <section>
   <h2>{{.Display}}</h2>
+  {{if .Builtin}}
+    <form method="post" action="/files" enctype="multipart/form-data" style="display:block">
+      <p class="muted">Upload a playlist file: Exportify's CSV (exportify.app; also Spotify playlists you only follow),
+        JSPF, XSPF or M3U. A file of the same name replaces the playlist.</p>
+      <p><input type="file" name="file" accept=".csv,.jspf,.json,.xspf,.xml,.m3u,.m3u8" required>
+        <input name="name" placeholder="Name (else the file's)" size="24">
+        <label><input type="checkbox" name="favourites"> its songs are favourites</label>
+        <button>Upload</button></p>
+    </form>
+    {{if .Uploads}}
+    <table>
+      {{range .Uploads}}<tr><td>{{.Name}}{{if .Favourites}} <small class="muted">favourites</small>{{end}}</td>
+        <td class="muted">{{.Count}} songs, {{.Created.Format "2 Jan 2006"}}</td>
+        <td><form method="post" action="/files/{{.ID}}/delete"><button class="quiet">Remove</button></form></td></tr>{{end}}
+    </table>
+    {{end}}
+  {{end}}
   {{if not .Connected}}
     {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
     <p><a class="button" href="/connect/{{.Name}}">Connect {{.Display}}</a></p>
   {{else}}
-    <p>Connected as <strong>{{.Account}}</strong>.
+    {{if not .Builtin}}<p>Connected as <strong>{{.Account}}</strong>.
       {{if .NeedsSignIn}}<span class="warn">{{.Display}} wants you to sign in again.</span> <a class="button" href="/connect/{{.Name}}">Connect again</a>{{end}}
       <form method="post" action="/connect/{{.Name}}/remove"><button class="quiet">Disconnect</button></form>
-    </p>
+    </p>{{end}}
     {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
     {{if not .NeedsSignIn}}
     {{$name := .Name}}{{$picked := .Picked}}
