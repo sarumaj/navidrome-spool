@@ -329,7 +329,7 @@ func TestHistoryExportAndRestore(t *testing.T) {
 	_, _ = e.store.RecordSnapshot(ctx, store.Snapshot{Person: "anna", Provider: "spotify", List: "own", Name: "Road trip",
 		Tracks: []provider.Track{{ID: "t2", Title: "Two"}}})
 	body := e.do("GET", "/history/spotify/own", "anna", nil).Body.String()
-	if !strings.Contains(body, "Added: Two") || !strings.Contains(body, "Removed: One") {
+	if !strings.Contains(body, "added</span> Two") || !strings.Contains(body, "removed</span> One") {
 		t.Fatalf("%s", body)
 	}
 	if rec := e.do("GET", "/history/spotify/own", "ben", nil); rec.Code != http.StatusNotFound {

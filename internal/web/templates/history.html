@@ -1,17 +1,23 @@
-{{template "head" "History"}}{{template "top" .Person}}
-<h2>{{.Name}} <small class="muted">{{.Display}} · history</small></h2>
-<p class="muted">Each time the list changed, as spool read it (the last 30). <em>Restore</em> makes that version a
-  playlist of its own, which no sync changes.</p>
+{{template "head" .}}
+<div class="page-head">
+  <div><h1>{{.Name}}</h1><p class="muted">{{.Display}} · each time the list changed, as spool read it (the last 30)</p></div>
+  <a class="button secondary" href="/">Back to the library</a>
+</div>
 {{$p := .Provider}}{{$l := .List}}
 {{range .Changes}}
-<section>
-  <h3>{{.Snapshot.Taken.Format "2 Jan 2006 15:04"}} <small class="muted">{{len .Snapshot.Tracks}} songs</small></h3>
+<section class="panel" aria-labelledby="v-{{.Snapshot.ID}}">
+  <div class="panel-head">
+    <h2 id="v-{{.Snapshot.ID}}">{{.Snapshot.Taken.Format "2 Jan 2006, 15:04"}} <span class="badge">{{songs (len .Snapshot.Tracks)}}</span></h2>
+    <div class="actions">
+      <a class="button quiet small" href="/history/{{$p}}/{{$l}}/{{.Snapshot.ID}}.json" download>Export JSON</a>
+      <form method="post" action="/history/{{$p}}/{{$l}}/{{.Snapshot.ID}}/restore" class="inline"><button class="secondary small">Restore as a playlist</button></form>
+    </div>
+  </div>
   {{if .First}}<p class="muted">The first version spool read.</p>{{end}}
-  {{if .Added}}<p>Added: {{range $i, $t := .Added}}{{if $i}}, {{end}}{{$t.Title}}{{end}}</p>{{end}}
-  {{if .Removed}}<p>Removed: {{range $i, $t := .Removed}}{{if $i}}, {{end}}{{$t.Title}}{{end}}</p>{{end}}
+  {{if .Added}}<p><span class="badge ok">added</span> {{range $i, $t := .Added}}{{if $i}}, {{end}}{{$t.Title}}{{end}}</p>{{end}}
+  {{if .Removed}}<p><span class="badge danger">removed</span> {{range $i, $t := .Removed}}{{if $i}}, {{end}}{{$t.Title}}{{end}}</p>{{end}}
   {{if and (not .First) (not .Added) (not .Removed)}}<p class="muted">The same songs in another order.</p>{{end}}
-  <p><a href="/history/{{$p}}/{{$l}}/{{.Snapshot.ID}}.json">JSON</a>
-    <form method="post" action="/history/{{$p}}/{{$l}}/{{.Snapshot.ID}}/restore"><button class="quiet">Restore as a playlist</button></form></p>
 </section>
 {{end}}
+<p class="muted small">Restoring makes that version a playlist of its own, which no sync changes.</p>
 {{template "foot"}}

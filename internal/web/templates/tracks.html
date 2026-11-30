@@ -1,14 +1,27 @@
-{{template "head" .Title}}{{template "top" .Person}}
-<h2>{{.Title}} <small class="muted">{{.Provider}}</small></h2>
-<p>{{.Available}} of {{len .Tracks}} rows are songs spool can look for.</p>
-<table>
-  <tr><th>#</th><th>Title</th><th>Artists</th><th>Album</th><th>Length</th></tr>
-  {{range $i, $t := .Tracks}}
-  <tr>
-    <td class="muted">{{inc $i}}</td>
-    <td>{{$t.Title}}{{if $t.Unavailable}}<br><small class="warn">{{$t.Unavailable}}</small>{{end}}</td>
-    <td>{{join $t.Artists}}</td><td>{{$t.Album}}</td><td>{{minutes $t.Duration}}</td>
-  </tr>
-  {{end}}
-</table>
+{{template "head" .}}
+<div class="page-head">
+  <div class="song">
+    {{if .Cover}}<img src="{{.Cover}}" alt="" width="56" height="56" class="art">{{end}}
+    <div><h1>{{.Heading}}</h1><p class="muted">{{.Provider}} · {{.Available}} of {{songs (len .Tracks)}} spool can look for</p></div>
+  </div>
+  <a class="button secondary" href="/">Back to the library</a>
+</div>
+<section class="panel" aria-label="Songs">
+  <div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">The songs of {{.Heading}}</caption>
+    <thead><tr><th scope="col">#</th><th scope="col">Song</th><th scope="col">Length</th><th scope="col">In spool</th></tr></thead>
+    <tbody>{{$states := .States}}{{range $i, $t := .Tracks}}<tr>
+      <td class="num">{{inc $i}}</td>
+      <td>{{template "songcell" $t}}</td>
+      <td>{{minutes $t.Duration}}</td>
+      <td>{{if $t.Unavailable}}<span class="badge">{{$t.Unavailable}}</span>
+        {{else}}{{with index $states $t.ID}}{{if eq .State "done"}}<span class="badge ok">in Navidrome</span>
+        {{else if eq .State "waiting"}}<span class="badge waiting">to fetch</span>
+        {{else if eq .State "review"}}<a class="badge review" href="/queue#review">needs your choice</a>
+        {{else if eq .State "failed"}}<a class="badge failed" href="/queue#failed">failed</a>
+        {{else}}<span class="badge">skipped</span>{{end}}
+        {{else}}<span class="badge">not kept</span>{{end}}{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+</section>
 {{template "foot"}}

@@ -65,6 +65,49 @@ type Engine struct {
 	lastRun map[string]time.Time // person → their last sync
 	dirty   map[string]bool      // persons whose Navidrome needs a look
 	locks   map[string]*sync.Mutex
+	current *Current
+}
+
+// Current is the song the worker fetches now.
+type Current struct {
+	Song    store.Song
+	Started time.Time
+	Step    string // searching, downloading, tagging
+}
+
+// Fetching returns the song being fetched now, or nil.
+func (e *Engine) Fetching() *Current {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.current == nil {
+		return nil
+	}
+	c := *e.current
+	return &c
+}
+
+func (e *Engine) setCurrent(song *store.Song, step string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if song == nil {
+		e.current = nil
+		return
+	}
+	if e.current == nil || e.current.Song.ID != song.ID {
+		e.current = &Current{Song: *song, Started: e.now()}
+	}
+	e.current.Step = step
+}
+
+// Pace is the time one song takes on average in the queue, waits included: for the queue's
+// estimate.
+func (e *Engine) Pace() time.Duration {
+	pause, chunk, chunkPause := time.Duration(e.Config.Queue.Pause), e.Config.Queue.Chunk, time.Duration(e.Config.Queue.ChunkPause)
+	per := pause + 30*time.Second // a search and a download, about
+	if chunk > 0 {
+		per += (chunkPause - pause) / time.Duration(chunk)
+	}
+	return per
 }
 
 // personLock is the person's lock for their Navidrome reconcile.

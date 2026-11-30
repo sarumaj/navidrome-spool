@@ -44,6 +44,7 @@ type Playlist struct {
 	Owner   string
 	Version string // changes when the playlist does (Spotify's snapshot id)
 	Total   int
+	Image   string // its cover's address (https), when the provider has one
 	// Readable is false when the provider will not hand out its items (Spotify: playlists the
 	// person neither owns nor collaborates on); Why tells the person.
 	Readable bool

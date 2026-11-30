@@ -1,48 +1,105 @@
-{{template "head" "Queue"}}{{template "top" .Person}}
-<h2>Queue {{if .All}}<small class="muted">everyone's</small>{{end}}</h2>
-<p>
-  {{with .Counts}}{{index . "done"}} done · {{index . "waiting"}} waiting · {{index . "review"}} to review · {{index . "failed"}} failed · {{index . "skipped"}} skipped{{end}}
-  {{if not .ProxyUp}}<span class="warn">· the proxy does not answer; downloads wait</span>{{end}}
-  {{if .Admin}}· {{if .All}}<a href="/queue">mine</a>{{else}}<a href="/queue?all=1">everyone's</a>{{end}}{{end}}
-</p>
-<table>
-  <tr><th>Song</th><th>State</th><th></th></tr>
-  {{range .Songs}}
-  <tr>
-    <td><strong>{{.Track.Title}}</strong><br><small class="muted">{{join .Track.Artists}} · {{.Track.Album}} · {{minutes .Track.Duration}}</small>
-      {{if .LastError}}<br><small class="warn">{{.LastError}}</small>{{end}}</td>
-    <td>{{.State}}{{if .Attempts}}<br><small class="muted">{{.Attempts}} tries</small>{{end}}</td>
-    <td>
-      {{$id := .ID}}
-      {{if eq .State "review"}}
-        {{range $i, $c := .Candidates}}
-        <form method="post" action="/songs/{{$id}}/pick" style="display:block">
-          <input type="hidden" name="candidate" value="{{$i}}">
-          <button class="quiet">Take</button> <a href="{{$c.URL}}" rel="noreferrer" target="_blank">{{$c.Title}}</a>
-          <small class="muted">{{$c.Channel}} · {{minutes $c.Duration}} · score {{printf "%.0f" $c.Score}}</small>
-        </form>
-        {{end}}
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>Queue{{if .All}} <span class="badge">everyone's</span>{{end}}</h1>
+    <p class="muted">spool fetches one song at a time for everyone, about {{.PerHour}} an hour: a pause between songs keeps
+      YouTube from blocking the home connection. {{if .Everyone}}{{songs .Everyone}} in line{{with .LastETA}}; your last should be in Navidrome in {{.}}{{end}}.{{else}}Nothing is in line.{{end}}</p>
+  </div>
+  {{if .Admin}}<div class="actions">{{if .All}}<a class="button secondary" href="/queue">Only mine</a>{{else}}<a class="button secondary" href="/queue?all=1">Everyone's</a>{{end}}</div>{{end}}
+</div>
+
+{{if not .ProxyUp}}<div class="notice warn" role="alert"><div><strong>The home connection does not answer.</strong>
+  <p>The queue waits until it is back; no song fails for it.</p></div></div>{{end}}
+
+{{template "fetching" .Fetching}}
+
+<section class="panel" id="review" aria-labelledby="h-review">
+  <div class="panel-head"><h2 id="h-review">Needs your choice <span class="badge review">{{len .Review}}</span></h2></div>
+  <p class="muted">No upload looked enough like these songs. Listen to one and take it, paste a YouTube or JioSaavn address of
+    your own, or skip the song.</p>
+  {{if .Review}}<div class="review-list">
+  {{range .Review}}{{$id := .ID}}
+    <article class="review-item" aria-label="{{.Track.Title}}">
+      {{template "songcell" .Track}}
+      <div class="candidates">
+      {{range $i, $c := .Candidates}}
+        <div class="candidate">
+          {{with youtubeThumb $c.URL}}<img src="{{.}}" alt="" width="96" height="54" loading="lazy">{{else}}<span class="thumb" aria-hidden="true"></span>{{end}}
+          <div>
+            <a href="{{$c.URL}}" rel="noreferrer" target="_blank">{{$c.Title}}<span class="visually-hidden"> (opens a new tab)</span></a>
+            <div class="small muted">{{$c.Channel}} · {{minutes $c.Duration}} · match <span class="meter{{if ge $c.Score 60.0}} good{{end}}" role="img" aria-label="{{printf "%.0f" $c.Score}} of 100"><span class="w{{printf "%.0f" $c.Score}}"></span></span> {{printf "%.0f" $c.Score}}</div>
+          </div>
+          <form method="post" action="/songs/{{$id}}/pick" class="inline"><input type="hidden" name="candidate" value="{{$i}}"><button class="small">Take</button></form>
+        </div>
       {{end}}
-      {{if or (eq .State "review") (eq .State "failed") (eq .State "waiting")}}
-      <form method="post" action="/songs/{{$id}}/pick" style="display:block">
-        <input name="url" placeholder="https://music.youtube.com/watch?v=…" size="34"> <button class="quiet">Use this</button>
+      </div>
+      <form method="post" action="/songs/{{$id}}/pick" class="form-row">
+        <label class="field">Or an address of your own<input type="url" name="url" placeholder="https://music.youtube.com/watch?v=…"></label>
+        <button class="secondary">Use it</button>
       </form>
-      {{end}}
-      {{if or (eq .State "failed") (eq .State "skipped") (eq .State "review")}}<form method="post" action="/songs/{{$id}}/retry"><button class="quiet">Search again</button></form>{{end}}
-      {{if ne .State "skipped"}}<form method="post" action="/songs/{{$id}}/skip"><button class="quiet">Skip</button></form>{{end}}
-    </td>
-  </tr>
-  {{else}}
-  <tr><td colspan="3" class="muted">Nothing waiting.</td></tr>
+      <div class="actions">
+        <form method="post" action="/songs/{{$id}}/retry" class="inline"><button class="quiet small">Search again</button></form>
+        <form method="post" action="/songs/{{$id}}/skip" class="inline"><button class="quiet small">Skip this song</button></form>
+      </div>
+    </article>
   {{end}}
-</table>
-<h3>Recently fetched</h3>
-<table>
-  {{range .Recent}}
-  <tr><td>{{.Track.Title}} <small class="muted">{{join .Track.Artists}}</small></td><td><small class="muted">{{.Path}}</small></td>
-  <td>{{if .SourceURL}}<a href="{{.SourceURL}}" rel="noreferrer" target="_blank">source</a>{{end}}</td></tr>
-  {{else}}
-  <tr><td class="muted">Nothing yet.</td></tr>
-  {{end}}
-</table>
+  </div>{{else}}<p class="empty">Nothing needs your choice.</p>{{end}}
+</section>
+
+<section class="panel" id="line" aria-labelledby="h-line">
+  <div class="panel-head"><h2 id="h-line">In line <span class="badge waiting">{{len .Line}}</span></h2></div>
+  <p class="muted">Their turn comes in this order; the number is the place in everyone's line.</p>
+  {{if .Line}}<div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">Songs in line</caption>
+    <thead><tr><th scope="col">Place</th><th scope="col">Song</th><th scope="col">Length</th></tr></thead>
+    <tbody>{{range .Line}}<tr><td class="num">{{.Position}}</td><td>{{template "songcell" .Song.Track}}</td><td>{{minutes .Song.Track.Duration}}</td></tr>{{end}}</tbody>
+  </table></div>{{else}}<p class="empty">Nothing in line.</p>{{end}}
+</section>
+
+<section class="panel" id="later" aria-labelledby="h-later">
+  <div class="panel-head"><h2 id="h-later">Trying again later <span class="badge">{{len .Later}}</span></h2></div>
+  <p class="muted">These did not work the last time; spool tries again by itself, waiting longer after each try.</p>
+  {{if .Later}}<div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">Songs to try again later</caption>
+    <thead><tr><th scope="col">Song</th><th scope="col">Why</th><th scope="col">Next try</th></tr></thead>
+    <tbody>{{range .Later}}<tr><td>{{template "songcell" .Track}}</td>
+      <td>{{plain .LastError}}<details><summary class="small">details</summary><span class="small muted">{{.LastError}}</span></details></td>
+      <td>{{in .NextTry}}{{if .Attempts}}<br><span class="small muted">try {{inc .Attempts}}</span>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>{{else}}<p class="empty">Nothing waits for another try.</p>{{end}}
+</section>
+
+<section class="panel" id="failed" aria-labelledby="h-failed">
+  <div class="panel-head"><h2 id="h-failed">Failed <span class="badge failed">{{len .Failed}}</span></h2></div>
+  <p class="muted">spool gave up on these after several tries. Search again, or give it an address on the songs below.</p>
+  {{if .Failed}}<div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">Failed songs</caption>
+    <thead><tr><th scope="col">Song</th><th scope="col">Why</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>{{range .Failed}}<tr><td>{{template "songcell" .Track}}</td>
+      <td>{{plain .LastError}}<details><summary class="small">details</summary><span class="small muted">{{.LastError}}</span></details></td>
+      <td><div class="actions">
+        <form method="post" action="/songs/{{.ID}}/retry" class="inline"><button class="small">Search again</button></form>
+        <form method="post" action="/songs/{{.ID}}/skip" class="inline"><button class="quiet small">Skip</button></form>
+      </div></td></tr>{{end}}</tbody>
+  </table></div>{{else}}<p class="empty">Nothing failed.</p>{{end}}
+</section>
+
+{{if .Skipped}}<section class="panel" id="skipped" aria-labelledby="h-skipped">
+  <div class="panel-head"><h2 id="h-skipped">Skipped <span class="badge">{{len .Skipped}}</span></h2></div>
+  <div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">Skipped songs</caption>
+    <thead><tr><th scope="col">Song</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>{{range .Skipped}}<tr><td>{{template "songcell" .Track}}</td>
+      <td><form method="post" action="/songs/{{.ID}}/retry" class="inline"><button class="quiet small">Fetch after all</button></form></td></tr>{{end}}</tbody>
+  </table></div>
+</section>{{end}}
+
+<section class="panel" id="recent" aria-labelledby="h-recent">
+  <div class="panel-head"><h2 id="h-recent">Recently brought in</h2></div>
+  {{if .Recent}}<div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">Songs recently brought in</caption>
+    <thead><tr><th scope="col">Song</th><th scope="col">When</th><th scope="col">From</th></tr></thead>
+    <tbody>{{range .Recent}}<tr><td>{{template "songcell" .Track}}</td><td>{{ago .Updated}}</td>
+      <td>{{if .SourceURL}}<a href="{{.SourceURL}}" rel="noreferrer" target="_blank">the upload<span class="visually-hidden"> of {{.Track.Title}} (opens a new tab)</span></a>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>{{else}}<p class="empty">Nothing yet.</p>{{end}}
+</section>
 {{template "foot"}}

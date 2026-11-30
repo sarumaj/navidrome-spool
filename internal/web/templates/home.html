@@ -1,69 +1,99 @@
-{{template "head" "Home"}}{{template "top" .Person}}
-<p>
-  {{with .Counts}}{{index . "done"}} songs in Navidrome · {{index . "waiting"}} waiting · {{index . "review"}} to review · {{index . "failed"}} failed{{end}}
-  {{if not .LastSync.IsZero}}<span class="muted">· read {{.LastSync.Format "2 Jan 15:04"}}</span>{{end}}
-  {{if not .ProxyUp}}<span class="warn">· the proxy does not answer; downloads wait</span>{{end}}
-</p>
-<p>
-  <form method="post" action="/sync"><button>Sync now</button></form>
-  <a class="button" href="/queue">Queue and review</a>
-</p>
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>Your library</h1>
+    <p class="muted">Keep a list and spool brings its songs into Navidrome: playlists as playlists, favourites as starred songs.
+      It looks again every few hours{{if not .LastSync.IsZero}} (last {{ago .LastSync}}){{end}}.</p>
+  </div>
+  <div class="actions">
+    <form method="post" action="/sync" class="inline"><button>Sync now</button></form>
+    <a class="button secondary" href="/queue">Open the queue</a>
+  </div>
+</div>
+
+{{if not .ProxyUp}}<div class="notice warn" role="alert"><div><strong>The home connection does not answer.</strong>
+  <p>Downloads wait until it is back; nothing is lost meanwhile.</p></div></div>{{end}}
+
+<section class="stats" aria-label="Your songs">
+  <a class="stat ok" href="/queue#recent"><span class="value">{{.Stats.Done}}</span><span class="label">in Navidrome</span></a>
+  <a class="stat" href="/queue#line"><span class="value">{{.Stats.InLine}}</span><span class="label">in line{{if .Stats.InLine}}, done in {{.ETA}}{{end}}</span></a>
+  <a class="stat" href="/queue#later"><span class="value">{{.Stats.Later}}</span><span class="label">to try again later</span></a>
+  <a class="stat warn" href="/queue#review"><span class="value">{{.Stats.Review}}</span><span class="label">need your choice</span></a>
+  <a class="stat danger" href="/queue#failed"><span class="value">{{.Stats.Failed}}</span><span class="label">failed</span></a>
+</section>
+
+{{template "fetching" .Fetching}}
+
 {{$fav := .Favourites}}
 {{range .Providers}}
-<section>
-  <h2>{{.Display}}</h2>
-  {{if .Builtin}}
-    <form method="post" action="/files" enctype="multipart/form-data" style="display:block">
-      <p class="muted">Upload a playlist file: Exportify's CSV (exportify.app; also Spotify playlists you only follow),
-        JSPF, XSPF or M3U. A file of the same name replaces the playlist.</p>
-      <p><input type="file" name="file" accept=".csv,.jspf,.json,.xspf,.xml,.m3u,.m3u8" required>
-        <input name="name" placeholder="Name (else the file's)" size="24">
-        <label><input type="checkbox" name="favourites"> its songs are favourites</label>
-        <button>Upload</button></p>
-    </form>
-    {{if .Uploads}}
-    <table>
-      {{range .Uploads}}<tr><td>{{.Name}}{{if .Favourites}} <small class="muted">favourites</small>{{end}}</td>
-        <td class="muted">{{.Count}} songs, {{.Created.Format "2 Jan 2006"}}</td>
-        <td><form method="post" action="/files/{{.ID}}/delete"><button class="quiet">Remove</button></form></td></tr>{{end}}
-    </table>
-    {{end}}
-  {{end}}
-  {{if not .Connected}}
-    {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
-    <p><a class="button" href="/connect/{{.Name}}">Connect {{.Display}}</a></p>
-  {{else}}
-    {{if not .Builtin}}<p>Connected as <strong>{{.Account}}</strong>.
-      {{if .NeedsSignIn}}<span class="warn">{{.Display}} wants you to sign in again.</span> <a class="button" href="/connect/{{.Name}}">Connect again</a>{{end}}
-      <form method="post" action="/connect/{{.Name}}/remove"><button class="quiet">Disconnect</button></form>
-    </p>{{end}}
-    {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
-    {{if not .NeedsSignIn}}
-    {{$name := .Name}}{{$picked := .Picked}}
-    <form method="post" action="/picks/{{.Name}}" style="display:block">
-    <p class="muted">Tick what to keep in Navidrome: playlists become playlists, favourites become starred songs.</p>
-    <table>
-      <tr><th>Keep</th><th>Playlist</th><th>Owner</th><th>Songs</th><th>Last read</th></tr>
-      <tr>
-        <td><input type="checkbox" name="list" value="{{$fav}}" {{if index $picked $fav}}checked{{end}}></td>
-        <td><a href="/favourites/{{.Name}}">Favourites</a></td><td class="muted">you</td><td></td>
-        <td>{{with index $picked $fav}}{{if .LastError}}<small class="warn">{{.LastError}}</small>{{else if not .Synced.IsZero}}{{.Synced.Format "2 Jan 15:04"}} · <a href="/history/{{$name}}/{{$fav}}">history</a>{{end}}{{end}}</td>
-      </tr>
-      {{range .Playlists}}
-      <tr>
-        <td>{{if .Readable}}<input type="checkbox" name="list" value="{{.ID}}" {{if index $picked .ID}}checked{{end}}>{{end}}</td>
-        <td>{{if .Readable}}<a href="/playlists/{{$name}}/{{.ID}}">{{.Name}}</a>{{else}}{{.Name}}<br><small class="muted">{{.Why}}</small>{{end}}</td>
-        <td>{{.Owner}}</td><td>{{.Total}}</td>
-        <td>{{with index $picked .ID}}{{if .LastError}}<small class="warn">{{.LastError}}</small>{{else if not .Synced.IsZero}}{{.Synced.Format "2 Jan 15:04"}} · <a href="/history/{{$name}}/{{.List}}">history</a>{{end}}{{end}}</td>
-      </tr>
+<section class="panel" aria-labelledby="p-{{.Name}}">
+  <div class="panel-head">
+    <div class="title">
+      <h2 id="p-{{.Name}}">{{if eq .Kind "builtin"}}Playlist files{{else}}{{.Display}}{{end}}</h2>
+      {{if and .Connected (ne .Kind "builtin")}}{{if .NeedsSignIn}}<span class="badge warn">sign in again</span>{{else}}<span class="badge ok">connected as {{.Account}}</span>{{end}}{{end}}
+    </div>
+    <div class="actions">
+      {{if ne .Kind "builtin"}}
+        {{if not .Connected}}<a class="button" href="/connect/{{.Name}}">Connect {{.Display}}</a>
+        {{else}}
+          {{if .NeedsSignIn}}<a class="button" href="/connect/{{.Name}}">Connect again</a>{{end}}
+          <form method="post" action="/connect/{{.Name}}/remove" class="inline"><button class="quiet small" data-confirm="Disconnect {{.Display}}? Songs already in Navidrome stay.">Disconnect</button></form>
+        {{end}}
       {{end}}
-    </table>
-    <p><button>Save</button></p>
+    </div>
+  </div>
+  {{with .Error}}<div class="notice danger" role="alert"><p>{{.}}</p></div>{{end}}
+
+  {{if eq .Kind "builtin"}}
+  <details {{if not .Uploads}}open{{end}}>
+    <summary>Upload a playlist file</summary>
+    <form method="post" action="/files" enctype="multipart/form-data" class="form-row spaced">
+      <label class="field">File <input type="file" name="file" accept=".csv,.jspf,.json,.xspf,.xml,.m3u,.m3u8" required>
+        <span class="muted small">Exportify's CSV (exportify.app: also Spotify playlists you only follow), JSPF, XSPF or M3U.</span></label>
+      <label class="field">Name <input name="name" placeholder="the file's, if empty"></label>
+      <label class="switch"><input type="checkbox" name="favourites"> Its songs are favourites</label>
+      <button>Upload</button>
     </form>
+  </details>
+  {{range .Uploads}}<form id="remove-{{.ID}}" method="post" action="/files/{{.ID}}/delete" hidden></form>{{end}}
+  {{range .Uploads}}{{if .Favourites}}<p class="small">Favourites from the file <strong>{{.Name}}</strong> ({{songs .Count}})
+    <button form="remove-{{.ID}}" class="danger small" data-confirm="Remove the file {{.Name}}? Its songs stay in Navidrome.">Remove</button></p>{{end}}{{end}}
+  {{end}}
+
+  {{if and .Connected (not .NeedsSignIn) .Cards}}
+  {{$name := .Name}}
+  <form method="post" action="/picks/{{.Name}}" data-autosave>
+    <div class="cards">
+    {{range .Cards}}
+      <article class="card{{if .Kept}} kept{{end}}{{if not .Readable}} off{{end}}">
+        {{if .Favourites}}<span class="art heart" aria-hidden="true">♥</span>
+        {{else if .Image}}<img class="art" src="{{.Image}}" alt="" width="56" height="56" loading="lazy">
+        {{else}}<span class="art" aria-hidden="true">{{initial .Name}}</span>{{end}}
+        <div>
+          <div class="name">{{if .Link}}<a href="{{.Link}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</div>
+          <div class="meta">{{.Owner}}{{if .Total}} · {{songs .Total}}{{end}}</div>
+        </div>
+        {{if .Readable}}
+        <div class="row">
+          {{if .Remove}}<button form="remove-{{.Remove}}" class="danger small" data-confirm="Remove the file {{.Name}}? Its songs stay in Navidrome.">Remove</button>{{end}}
+          <label class="switch"><input type="checkbox" name="list" value="{{.ID}}" {{if .Kept}}checked{{end}}> Keep<span class="visually-hidden"> {{.Name}}</span></label>
+          {{if .Kept}}<span class="small muted">{{if .LastError}}<span class="badge danger">{{.LastError}}</span>{{else if not .Synced.IsZero}}read {{ago .Synced}} · <a href="{{.History}}">history</a>{{else}}reading soon{{end}}</span>{{end}}
+        </div>
+        {{if and .Kept .Wanted}}
+        <div class="progress">
+          <div class="bar" role="img" aria-label="{{.Done}} of {{.Wanted}} songs in Navidrome">
+            <span class="done w{{pct .Done .Wanted}}"></span><span class="waiting w{{pct .Waiting .Wanted}}"></span><span class="review w{{pct .Review .Wanted}}"></span><span class="failed w{{pct .Failed .Wanted}}"></span>
+          </div>
+          <div class="legend"><span class="done">{{.Done}} in Navidrome</span>{{if .Waiting}}<span class="waiting">{{.Waiting}} to fetch</span>{{end}}{{if .Review}}<span class="review">{{.Review}} to choose</span>{{end}}{{if .Failed}}<span class="failed">{{.Failed}} failed</span>{{end}}</div>
+        </div>
+        {{end}}
+        {{else}}<p class="why">{{.Why}}</p>{{end}}
+      </article>
     {{end}}
+    </div>
+    <div class="savebar auto"><span class="saving-note" aria-live="polite"></span><button>Save</button></div>
+  </form>
   {{end}}
 </section>
-{{else}}
-<p class="muted">No provider is configured.</p>
 {{end}}
 {{template "foot"}}

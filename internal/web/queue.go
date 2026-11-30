@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -60,7 +59,7 @@ func (s *Server) setPicks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Engine.RequestSync(person.Name)
-	http.Redirect(w, r, s.Config.PublicURL+"/", http.StatusSeeOther)
+	s.back(w, r, "/", "picks")
 }
 
 func (s *Server) syncNow(w http.ResponseWriter, r *http.Request) {
@@ -69,27 +68,7 @@ func (s *Server) syncNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Engine.RequestSync(personOf(r).Name)
-	http.Redirect(w, r, s.Config.PublicURL+"/queue", http.StatusSeeOther)
-}
-
-// queue shows the person's songs that are not done (an admin: everyone's).
-func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
-	person := personOf(r)
-	who := person.Name
-	if person.Admin && r.URL.Query().Get("all") == "1" {
-		who = ""
-	}
-	songs, err := s.Store.SongsOf(r.Context(), who, []string{store.Review, store.Waiting, store.Failed, store.Skipped}, 500)
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, "The queue could not be read.")
-		return
-	}
-	recent, _ := s.Store.SongsOf(r.Context(), who, []string{store.Done}, 30)
-	order := map[string]int{store.Review: 0, store.Failed: 1, store.Waiting: 2, store.Skipped: 3}
-	sort.SliceStable(songs, func(i, j int) bool { return order[songs[i].State] < order[songs[j].State] })
-	counts, _ := s.Store.Counts(r.Context(), who)
-	s.render(w, "queue.html", map[string]any{"Person": person.Name, "Admin": person.Admin, "All": who == "",
-		"Songs": songs, "Recent": recent, "Counts": counts, "ProxyUp": s.Engine.ProxyUp.Load()})
+	s.back(w, r, "/", "sync")
 }
 
 // pickable says whether a pasted address is one the sources fetch: YouTube's.
@@ -157,7 +136,7 @@ func (s *Server) songAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Engine.Wake()
-	http.Redirect(w, r, s.Config.PublicURL+"/queue", http.StatusSeeOther)
+	s.back(w, r, "/queue", map[string]string{"pick": "picked", "skip": "skipped", "retry": "retry"}[r.PathValue("action")])
 }
 
 // metrics is Prometheus's text format: the queue, connections needing a sign-in, the proxy,

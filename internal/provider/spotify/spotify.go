@@ -201,6 +201,10 @@ type playlist struct {
 	// The count is "items" since 2026, "tracks" before.
 	Items  *struct{ Total int } `json:"items"`
 	Tracks *struct{ Total int } `json:"tracks"`
+	Images []struct {
+		URL   string `json:"url"`
+		Width int    `json:"width"`
+	} `json:"images"`
 }
 
 // Playlists lists the person's playlists, those they follow too, marked unreadable.
@@ -223,6 +227,12 @@ func (s *Spotify) Playlists(ctx context.Context, conn *provider.Conn) ([]provide
 			owner = p.Owner.ID
 		}
 		pl := provider.Playlist{ID: p.ID, Name: p.Name, Owner: owner, Version: p.SnapshotID, Readable: true}
+		// The smallest image of at least 200 px: the cards show them small.
+		for _, img := range p.Images {
+			if pl.Image == "" || (img.Width >= 200 && img.Width < 640) {
+				pl.Image = img.URL
+			}
+		}
 		if p.Items != nil {
 			pl.Total = p.Items.Total
 		} else if p.Tracks != nil {
