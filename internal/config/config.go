@@ -128,9 +128,41 @@ type Auth struct {
 	TrustedProxies []string `yaml:"trusted_proxies"`
 }
 
-// Providers holds the streaming providers' settings; a provider without settings is off.
+// Providers holds the streaming providers' settings; a provider without settings is off, but
+// files (playlists people upload), which every person has.
 type Providers struct {
-	Spotify *Spotify `yaml:"spotify"`
+	Spotify      *Spotify `yaml:"spotify"`
+	Tidal        *Tidal   `yaml:"tidal"`
+	ListenBrainz *Empty   `yaml:"listenbrainz"`
+	LastFM       *LastFM  `yaml:"lastfm"`
+	Deezer       *Empty   `yaml:"deezer"`
+}
+
+// Empty is a provider that needs no settings: present ({}) turns it on.
+type Empty struct{}
+
+// Tidal is the operator's own TIDAL app (developer.tidal.com): PKCE; a client secret only if the
+// app has one (ClientSecretFile).
+type Tidal struct {
+	ClientID         string `yaml:"client_id"`
+	ClientSecretFile string `yaml:"client_secret_file"`
+}
+
+// LastFM is the operator's Last.fm API account: its key, from a file or SPOOL_LASTFM_API_KEY.
+type LastFM struct {
+	APIKeyFile string `yaml:"api_key_file"`
+}
+
+// Secret reads a secret from a file (trailing newline cut), else from the environment variable.
+func Secret(file, env string) (string, error) {
+	if file != "" {
+		b, err := os.ReadFile(file) //nolint:gosec // the operator names the file
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimRight(string(b), "\r\n"), nil
+	}
+	return os.Getenv(env), nil
 }
 
 // Spotify is the operator's own Spotify app (PKCE, so no secret).
@@ -308,6 +340,9 @@ func (c *Config) check() error {
 	}
 	if c.Providers.Spotify != nil && c.Providers.Spotify.ClientID == "" {
 		add("providers.spotify.client_id is required")
+	}
+	if c.Providers.Tidal != nil && c.Providers.Tidal.ClientID == "" {
+		add("providers.tidal.client_id is required")
 	}
 	seen := map[string]bool{}
 	for i, p := range c.People {

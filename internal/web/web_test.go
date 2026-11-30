@@ -3,7 +3,9 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +18,8 @@ import (
 	"git.ciepiela.org/dawid/navidrome-spool/internal/engine"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/match"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/files"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/listenbrainz"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify/spotifytest"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/secret"
@@ -35,6 +39,7 @@ type env struct {
 	fake    *spotifytest.Fake
 	handler http.Handler
 	store   *store.Store
+	server  *Server
 }
 
 func setup(t *testing.T) *env {
@@ -61,7 +66,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, fake: fake, handler: h, store: db}
+	return &env{t: t, fake: fake, handler: h, store: db, server: s}
 }
 
 // do sends a request as the person through the trusted proxy ("" names nobody).
@@ -243,5 +248,66 @@ func TestPicksAndReview(t *testing.T) {
 	song, _ = e.store.Song(ctx, id)
 	if song.State != store.Waiting || song.SourceURL != "https://www.youtube.com/watch?v=abc" {
 		t.Errorf("%+v", song)
+	}
+}
+
+func TestFormConnectAndUpload(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	lb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/1/user/anna-lb/playlists" {
+			_, _ = w.Write([]byte(`{"playlists": []}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer lb.Close()
+	l := listenbrainz.New(lb.Client())
+	l.APIURL = lb.URL
+	e.server.Providers["listenbrainz"] = l
+	e.server.Engine.Providers["listenbrainz"] = l
+	e.server.Providers["files"] = &files.Files{Store: e.store}
+	e.server.Engine.Providers["files"] = e.server.Providers["files"]
+	if body := e.do("GET", "/connect/listenbrainz", "anna", nil).Body.String(); !strings.Contains(body, `name="user"`) {
+		t.Fatalf("form: %s", body)
+	}
+	if rec := e.post("/connect/listenbrainz", "anna", url.Values{"user": {"nobody"}}); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "no user") {
+		t.Errorf("unknown user: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.post("/connect/listenbrainz", "anna", url.Values{"user": {"anna-lb"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("connect: %d %s", rec.Code, rec.Body)
+	}
+	if c, err := e.store.GetConnection(ctx, "anna", "listenbrainz"); err != nil || c.Account != "anna-lb" {
+		t.Fatalf("%+v %v", c, err)
+	}
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, _ := mw.CreateFormFile("file", "Road trip.m3u")
+	_, _ = fw.Write([]byte("#EXTINF:200,Artist - One\na.mp3\n"))
+	_ = mw.Close()
+	req := httptest.NewRequest("POST", "/files", &body)
+	req.RemoteAddr = "192.0.2.1:4000"
+	req.Header.Set("Remote-User", "anna")
+	req.Header.Set("Origin", "https://spool.example.org")
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body)
+	}
+	ups, _ := e.store.Uploads(ctx, "anna", false)
+	picks, _ := e.store.Picks(ctx, "anna")
+	if len(ups) != 1 || ups[0].Name != "Road trip" || ups[0].Count != 1 || len(picks) != 1 || picks[0].Provider != "files" {
+		t.Fatalf("%+v %+v", ups, picks)
+	}
+	if body := e.do("GET", "/", "anna", nil).Body.String(); !strings.Contains(body, "Road trip") || !strings.Contains(body, "Connect Spotify") {
+		t.Errorf("home: %s", body)
+	}
+	if rec := e.post("/files/"+strconv.FormatInt(ups[0].ID, 10)+"/delete", "anna", nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if ups, _ := e.store.Uploads(ctx, "anna", false); len(ups) != 0 {
+		t.Error("not deleted")
 	}
 }

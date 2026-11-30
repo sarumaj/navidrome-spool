@@ -81,13 +81,19 @@ func (s *Store) Resolve(ctx context.Context, providerName string, t provider.Tra
 			return 0, err
 		}
 	}
+	if id == 0 && t.MBID != "" {
+		err = s.db.QueryRowContext(ctx, `SELECT id FROM songs WHERE mbid = ? ORDER BY id LIMIT 1`, strings.ToLower(t.MBID)).Scan(&id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+	}
 	if id == 0 {
 		track, err := json.Marshal(t)
 		if err != nil {
 			return 0, err
 		}
-		res, err := s.db.ExecContext(ctx, `INSERT INTO songs (isrc, track, state, updated) VALUES (?, ?, ?, ?)`,
-			strings.ToUpper(t.ISRC), string(track), Waiting, s.now().Unix())
+		res, err := s.db.ExecContext(ctx, `INSERT INTO songs (isrc, mbid, track, state, updated) VALUES (?, ?, ?, ?, ?)`,
+			strings.ToUpper(t.ISRC), strings.ToLower(t.MBID), string(track), Waiting, s.now().Unix())
 		if err != nil {
 			return 0, err
 		}
@@ -144,9 +150,9 @@ func (s *Store) UpdateSong(ctx context.Context, song Song) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE songs SET track = ?, state = ?, owner = ?, path = ?, source_url = ?, score = ?,
-		candidates = ?, attempts = ?, last_error = ?, next_try = ?, nd_id = ?, updated = ? WHERE id = ?`,
-		string(track), song.State, song.Owner, song.Path, song.SourceURL, song.Score, string(cands), song.Attempts,
+	_, err = s.db.ExecContext(ctx, `UPDATE songs SET track = ?, isrc = ?, mbid = ?, state = ?, owner = ?, path = ?, source_url = ?,
+		score = ?, candidates = ?, attempts = ?, last_error = ?, next_try = ?, nd_id = ?, updated = ? WHERE id = ?`,
+		string(track), strings.ToUpper(song.Track.ISRC), strings.ToLower(song.Track.MBID), song.State, song.Owner, song.Path, song.SourceURL, song.Score, string(cands), song.Attempts,
 		song.LastError, song.NextTry.Unix(), song.NavidromeID, s.now().Unix(), song.ID)
 	return err
 }
@@ -379,4 +385,78 @@ func (s *Store) Retry(ctx context.Context, id int64) error {
 		return fmt.Errorf("song %d cannot be retried now", id)
 	}
 	return nil
+}
+
+// Upload is a playlist a person uploaded as a file.
+type Upload struct {
+	ID         int64
+	Person     string
+	Name       string
+	Favourites bool // its songs are favourites, not a playlist
+	Tracks     []provider.Track
+	Count      int
+	Created    time.Time
+}
+
+// SaveUpload adds a person's upload, or replaces the one of the same name; it returns its id.
+func (s *Store) SaveUpload(ctx context.Context, u Upload) (int64, error) {
+	tracks, err := json.Marshal(u.Tracks)
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	err = s.db.QueryRowContext(ctx, `INSERT INTO uploads (person, name, favourites, tracks, created) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (person, name) DO UPDATE SET favourites = excluded.favourites, tracks = excluded.tracks, created = excluded.created
+		RETURNING id`, u.Person, u.Name, u.Favourites, string(tracks), s.now().Unix()).Scan(&id)
+	return id, err
+}
+
+// Uploads returns a person's uploads, without their tracks unless withTracks.
+func (s *Store) Uploads(ctx context.Context, person string, withTracks bool) ([]Upload, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, favourites, tracks, created FROM uploads WHERE person = ? ORDER BY name`, person)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Upload
+	for rows.Next() {
+		u := Upload{Person: person}
+		var tracks string
+		var created int64
+		if err := rows.Scan(&u.ID, &u.Name, &u.Favourites, &tracks, &created); err != nil {
+			return nil, err
+		}
+		u.Created = time.Unix(created, 0)
+		if err := json.Unmarshal([]byte(tracks), &u.Tracks); err != nil {
+			return nil, err
+		}
+		u.Count = len(u.Tracks)
+		if !withTracks {
+			u.Tracks = nil
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// DeleteUpload removes one of the person's uploads.
+func (s *Store) DeleteUpload(ctx context.Context, person string, id int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM uploads WHERE person = ? AND id = ?`, person, id)
+	return err
+}
+
+// AddPick picks one more list for a person (an upload they just made), keeping the others.
+func (s *Store) AddPick(ctx context.Context, person, providerName, list, name string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO picks (person, provider, list, name) VALUES (?, ?, ?, ?)
+		ON CONFLICT (person, provider, list) DO UPDATE SET name = excluded.name`, person, providerName, list, name)
+	return err
+}
+
+// RemovePick drops one of a person's picks and its wants.
+func (s *Store) RemovePick(ctx context.Context, person, providerName, list string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM picks WHERE person = ? AND provider = ? AND list = ?`, person, providerName, list); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM wants WHERE person = ? AND provider = ? AND list = ?`, person, providerName, list)
+	return err
 }

@@ -25,7 +25,12 @@ import (
 	"git.ciepiela.org/dawid/navidrome-spool/internal/metadata"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/navidrome"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/deezer"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/files"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/lastfm"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/listenbrainz"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/tidal"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/secret"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/source"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/store"
@@ -74,17 +79,49 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// providers builds the configured providers, each with an HTTP client through its proxy.
-func providers(c *config.Config) (map[string]provider.Provider, error) {
-	out := map[string]provider.Provider{}
-	if c.Providers.Spotify != nil {
-		client, err := provider.Client(c.Proxy.ForProvider("spotify"))
+// providers builds the configured providers, each with an HTTP client through its proxy, and
+// files, which every person has.
+func providers(c *config.Config, db *store.Store) (map[string]provider.Provider, error) {
+	out := map[string]provider.Provider{"files": &files.Files{Store: db}}
+	client := func(name string) (*http.Client, error) { return provider.Client(c.Proxy.ForProvider(name)) }
+	add := func(name string, make func(*http.Client) (provider.Provider, error)) error {
+		hc, err := client(name)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out["spotify"] = spotify.New(c.Providers.Spotify.ClientID, client)
+		p, err := make(hc)
+		if err != nil {
+			return fmt.Errorf("providers.%s: %w", name, err)
+		}
+		out[name] = p
+		return nil
 	}
-	return out, nil
+	var err error
+	if pc := c.Providers.Spotify; pc != nil {
+		err = errors.Join(err, add("spotify", func(hc *http.Client) (provider.Provider, error) { return spotify.New(pc.ClientID, hc), nil }))
+	}
+	if pc := c.Providers.Tidal; pc != nil {
+		err = errors.Join(err, add("tidal", func(hc *http.Client) (provider.Provider, error) {
+			secret, err := config.Secret(pc.ClientSecretFile, "SPOOL_TIDAL_CLIENT_SECRET")
+			return tidal.New(pc.ClientID, secret, hc), err
+		}))
+	}
+	if c.Providers.ListenBrainz != nil {
+		err = errors.Join(err, add("listenbrainz", func(hc *http.Client) (provider.Provider, error) { return listenbrainz.New(hc), nil }))
+	}
+	if pc := c.Providers.LastFM; pc != nil {
+		err = errors.Join(err, add("lastfm", func(hc *http.Client) (provider.Provider, error) {
+			key, err := config.Secret(pc.APIKeyFile, "SPOOL_LASTFM_API_KEY")
+			if err == nil && key == "" {
+				err = errors.New("no API key: api_key_file or SPOOL_LASTFM_API_KEY")
+			}
+			return lastfm.New(key, hc), err
+		}))
+	}
+	if c.Providers.Deezer != nil {
+		err = errors.Join(err, add("deezer", func(hc *http.Client) (provider.Provider, error) { return deezer.New(hc), nil }))
+	}
+	return out, err
 }
 
 func listen(address string) (net.Listener, bool, error) {
@@ -145,7 +182,7 @@ func serve(ctx context.Context, path, secretText string, log *slog.Logger) error
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	ps, err := providers(c)
+	ps, err := providers(c, db)
 	if err != nil {
 		return err
 	}

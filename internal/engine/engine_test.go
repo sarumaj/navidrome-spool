@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"git.ciepiela.org/dawid/navidrome-spool/internal/match"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/navidrome"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/files"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify/spotifytest"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/secret"
@@ -403,5 +405,48 @@ func TestAdoptsTrackKeepsPlaylistByName(t *testing.T) {
 	}
 	if len(v.nd.playlists) != 1 || len(v.nd.playlists["old"].Entry) != 1 {
 		t.Errorf("%+v", v.nd.playlists)
+	}
+}
+
+func TestUploadedFileAndAdoptByAnyProvider(t *testing.T) {
+	ctx := context.Background()
+	v := setup(t)
+	v.e.Providers["files"] = &files.Files{Store: v.e.Store}
+	_, tracks, err := files.Parse("x.m3u", strings.NewReader("#EXTINF:200,Artist - Uploaded\nsong.mp3\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := v.e.Store.SaveUpload(ctx, store.Upload{Person: "anna", Name: "From a file", Tracks: tracks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = v.e.Store.AddPick(ctx, "anna", "files", strconv.FormatInt(id, 10), "From a file")
+	if err := v.e.SyncPerson(ctx, v.anna); err != nil {
+		t.Fatal(err)
+	}
+	v.drain(t)
+	songs, _ := v.e.Store.SongsOf(ctx, "anna", []string{store.Done}, 10)
+	if len(songs) != 1 {
+		t.Fatalf("%+v", songs)
+	}
+	path := filepath.Join(v.anna.Library, songs[0].Path)
+	c, err := tags.Read(path)
+	if err != nil || c.Get("SPOOL_FILES_TRACK_ID") != "artist - uploaded" {
+		t.Fatalf("%v %v", c, err)
+	}
+	// A new database finds it again by its tag.
+	other := setup(t)
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(other.anna.Library, songs[0].Path)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	_ = os.WriteFile(filepath.Join(other.anna.Library, songs[0].Path), b, 0o600)
+	if err := other.e.Adopt(ctx, other.anna); err != nil {
+		t.Fatal(err)
+	}
+	if known, err := other.e.Store.Resolve(ctx, "files", provider.Track{ID: "artist - uploaded"}); err != nil {
+		t.Fatal(err)
+	} else if s, _ := other.e.Store.Song(ctx, known); s.State != store.Done {
+		t.Errorf("not adopted: %+v", s)
 	}
 }

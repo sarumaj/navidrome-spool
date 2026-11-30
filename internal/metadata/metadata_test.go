@@ -73,3 +73,39 @@ func TestLookupCoverLyrics(t *testing.T) {
 		t.Error("fetched an http image")
 	}
 }
+
+func TestEnrich(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/ws/2/recording/rec-1":
+			_, _ = fmt.Fprint(w, `{"id": "rec-1", "title": "One", "length": 200000, "isrcs": ["USX1"],
+				"artist-credit": [{"name": "Artist", "artist": {"id": "art-1", "name": "Artist"}}],
+				"releases": [{"id": "rel-1", "title": "The Album", "status": "Official", "date": "2019-05-17", "release-group": {"id": "rg-1", "primary-type": "Album"},
+				  "artist-credit": [{"name": "Artist", "artist": {"id": "art-1"}}]}]}`)
+		case r.URL.Path == "/ws/2/recording" && strings.Contains(r.URL.Query().Get("query"), `recording:"Two"`):
+			_, _ = fmt.Fprint(w, `{"recordings": [
+				{"id": "rec-x", "score": 100, "title": "Two (Live)", "length": 300000},
+				{"id": "rec-2", "score": 100, "title": "Two", "length": 181000, "artist-credit": [{"name": "B"}],
+				 "releases": [{"id": "rel-2", "title": "Second", "status": "Official", "date": "2001", "release-group": {"primary-type": "Album"}}]}]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	f := New(srv.Client(), "1", "", false)
+	f.MusicBrainz = srv.URL + "/ws/2"
+	ctx := context.Background()
+	got, err := f.Enrich(ctx, provider.Track{MBID: "rec-1"})
+	if err != nil || got.Title != "One" || got.Album != "The Album" || got.ISRC != "USX1" || got.Duration != 200*time.Second ||
+		got.Artists[0] != "Artist" || got.ReleaseDate != "2019-05-17" || got.AlbumArtists[0] != "Artist" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	got, err = f.Enrich(ctx, provider.Track{Title: "Two", Artists: []string{"B"}, Duration: 180 * time.Second})
+	if err != nil || got.MBID != "rec-2" || got.Album != "Second" {
+		t.Fatalf("by search: %+v %v", got, err)
+	}
+	got, err = f.Enrich(ctx, provider.Track{Title: "Three", Artists: []string{"C"}})
+	if err != nil || got.MBID != "" || got.Album != "" {
+		t.Fatalf("an unsure search must change nothing: %+v %v", got, err)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/oauth"
 )
 
 // Scopes are read-only: private and collaborative playlists, the library (Liked Songs).
@@ -55,72 +56,19 @@ func (s *Spotify) Name() string { return "spotify" }
 // Display is the provider's name for people.
 func (s *Spotify) Display() string { return "Spotify" }
 
+func (s *Spotify) pkce() *oauth.PKCE {
+	return &oauth.PKCE{Name: "spotify", AuthorizeURL: s.AccountsURL + "/authorize", TokenURL: s.AccountsURL + "/api/token",
+		ClientID: s.ClientID, Scopes: Scopes, HTTP: s.HTTP, Now: s.now}
+}
+
 // AuthURL is Spotify's sign-in page for this app.
 func (s *Spotify) AuthURL(redirect, state, challenge string) string {
-	q := url.Values{
-		"client_id":             {s.ClientID},
-		"response_type":         {"code"},
-		"redirect_uri":          {redirect},
-		"code_challenge_method": {"S256"},
-		"code_challenge":        {challenge},
-		"state":                 {state},
-		"scope":                 {Scopes},
-	}
-	return s.AccountsURL + "/authorize?" + q.Encode()
+	return s.pkce().AuthURL(redirect, state, challenge)
 }
 
 // Exchange trades the callback's code for a token.
 func (s *Spotify) Exchange(ctx context.Context, redirect, code, verifier string) (provider.Token, error) {
-	return s.token(ctx, url.Values{
-		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirect},
-		"client_id": {s.ClientID}, "code_verifier": {verifier},
-	}, "")
-}
-
-func (s *Spotify) refresh(ctx context.Context, t provider.Token) (provider.Token, error) {
-	return s.token(ctx, url.Values{
-		"grant_type": {"refresh_token"}, "refresh_token": {t.Refresh}, "client_id": {s.ClientID},
-	}, t.Refresh)
-}
-
-// token posts to the token endpoint; a refresh may or may not hand out a new refresh token.
-func (s *Spotify) token(ctx context.Context, form url.Values, oldRefresh string) (provider.Token, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.AccountsURL+"/api/token", strings.NewReader(form.Encode()))
-	if err != nil {
-		return provider.Token{}, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := s.HTTP.Do(req)
-	if err != nil {
-		return provider.Token{}, fmt.Errorf("spotify token: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized {
-		return provider.Token{}, provider.ErrSignIn
-	}
-	if resp.StatusCode != http.StatusOK {
-		return provider.Token{}, fmt.Errorf("spotify token: HTTP %d", resp.StatusCode)
-	}
-	var body struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int    `json:"expires_in"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil || body.AccessToken == "" {
-		return provider.Token{}, errors.New("spotify token: no access token in the answer")
-	}
-	t := provider.Token{Access: body.AccessToken, Refresh: body.RefreshToken, Expiry: s.clock().Add(time.Duration(body.ExpiresIn) * time.Second)}
-	if t.Refresh == "" {
-		t.Refresh = oldRefresh
-	}
-	return t, nil
-}
-
-func (s *Spotify) clock() time.Time {
-	if s.now != nil {
-		return s.now()
-	}
-	return time.Now()
+	return s.pkce().Exchange(ctx, redirect, code, verifier)
 }
 
 func (s *Spotify) wait(ctx context.Context, d time.Duration) error {
@@ -137,25 +85,8 @@ func (s *Spotify) wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// access returns a valid access token, refreshed (and saved) a minute before it ends.
 func (s *Spotify) access(ctx context.Context, conn *provider.Conn) (string, error) {
-	if conn.Token.Access != "" && s.clock().Add(time.Minute).Before(conn.Token.Expiry) {
-		return conn.Token.Access, nil
-	}
-	if conn.Token.Refresh == "" {
-		return "", provider.ErrSignIn
-	}
-	t, err := s.refresh(ctx, conn.Token)
-	if err != nil {
-		return "", err
-	}
-	conn.Token = t
-	if conn.Save != nil {
-		if err := conn.Save(ctx, t); err != nil {
-			return "", fmt.Errorf("saving the refreshed token: %w", err)
-		}
-	}
-	return t.Access, nil
+	return s.pkce().Access(ctx, conn)
 }
 
 // errForbidden is a 403 of the API: for a playlist's items, one the person may not read.

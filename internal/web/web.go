@@ -84,6 +84,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /connect/{provider}", s.connect)
+	mux.HandleFunc("POST /connect/{provider}", s.connectForm)
+	mux.HandleFunc("POST /files", s.upload)
+	mux.HandleFunc("POST /files/{id}/delete", s.deleteUpload)
 	mux.HandleFunc("GET /connect/{provider}/callback", s.callback)
 	mux.HandleFunc("POST /connect/{provider}/remove", s.remove)
 	mux.HandleFunc("GET /playlists/{provider}/{id}", s.playlist)
@@ -189,8 +192,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, messag
 	s.render(w, "error.html", map[string]any{"Person": personOf(r).Name, "Message": message})
 }
 
-func (s *Server) conn(ctx context.Context, person, name string) (*provider.Conn, store.Connection, error) {
-	return s.Engine.Conn(ctx, person, name)
+func (s *Server) conn(ctx context.Context, person, name string) (*provider.Conn, error) {
+	return s.Engine.OpenConn(ctx, person, name)
 }
 
 func (s *Server) signInLost(ctx context.Context, person, name string, err error) {
@@ -199,6 +202,8 @@ func (s *Server) signInLost(ctx context.Context, person, name string, err error)
 
 type providerView struct {
 	Name, Display string
+	Builtin       bool // files: no connecting
+	Uploads       []store.Upload
 	Connected     bool
 	NeedsSignIn   bool
 	Account       string
@@ -229,7 +234,16 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 				v.Picked[pick.List] = pick
 			}
 		}
-		conn, c, err := s.conn(r.Context(), person.Name, name)
+		_, v.Builtin = p.(provider.Builtin)
+		conn, c, err := s.Engine.Conn(r.Context(), person.Name, name)
+		if v.Builtin {
+			uploads, uerr := s.Store.Uploads(r.Context(), person.Name, false)
+			if uerr != nil {
+				s.fail(w, r, http.StatusInternalServerError, "The uploads could not be read.")
+				return
+			}
+			conn, c, err, v.Uploads = &provider.Conn{Person: person.Name}, store.Connection{Status: store.StatusOK}, nil, uploads
+		}
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 		case err != nil:
@@ -266,9 +280,13 @@ func random(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// connect starts a provider's sign-in: a state for the callback and a PKCE verifier, kept
-// sealed in the database for ten minutes.
+// connect starts a provider's sign-in: for OAuth a state for the callback and a PKCE
+// verifier, kept sealed in the database for ten minutes; for a form provider its form.
 func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
+	if f, ok := s.Providers[r.PathValue("provider")].(provider.Form); ok {
+		s.render(w, "connect.html", map[string]any{"Person": personOf(r).Name, "Provider": f.Name(), "Display": f.Display(), "Fields": f.Fields()})
+		return
+	}
 	p, ok := s.oauth(w, r)
 	if !ok {
 		return
@@ -360,7 +378,7 @@ func (s *Server) tracks(w http.ResponseWriter, r *http.Request, title string, fe
 		s.fail(w, r, http.StatusNotFound, "No such provider.")
 		return
 	}
-	conn, _, err := s.conn(r.Context(), person.Name, name)
+	conn, err := s.conn(r.Context(), person.Name, name)
 	if err != nil {
 		s.fail(w, r, http.StatusNotFound, "You are not connected to "+p.Display()+".")
 		return

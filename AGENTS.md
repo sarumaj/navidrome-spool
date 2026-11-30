@@ -13,8 +13,11 @@ behaviour changes.
 - `internal/secret/`: AES-GCM for stored tokens, bound to what each value is for.
 - `internal/store/`: SQLite (pure Go, `modernc.org/sqlite`), numbered migrations; a released
   migration is never changed.
-- `internal/provider/`: the provider interface; `spotify/` the Spotify provider and
-  `spotify/spotifytest/` its stand-in for tests.
+- `internal/provider/`: the provider interface (`provider.go`: OAuth, Form and Builtin
+  providers); `oauth/` the PKCE flow of Spotify and TIDAL; `spotify/` (with `spotifytest/`, its
+  stand-in), `tidal/`, `listenbrainz/`, `lastfm/`, `deezer/` and `files/` (uploads and their
+  parsers). Each is tested against a stand-in in its API's documented shape, never the live
+  service.
 - `internal/engine/`: the work: sync of the picked lists (`engine.go`), the queue's fetch,
   tags and filing (`fetch.go`), Navidrome's playlists and stars (`reconcile.go`), taking over a
   TrackKeep library (`Adopt`).

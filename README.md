@@ -5,8 +5,10 @@ For each person of a household it reads their playlists and favourites from thei
 service, finds each song on YouTube (or another source), downloads and tags it into their
 library, and mirrors the playlists and favourites in their Navidrome account.
 
-**Status:** works for Spotify (see the [design](docs/design.md) for what comes next). People
-connect their Spotify account and tick the playlists to keep, and their Liked Songs; spool finds
+**Status:** works for Spotify, and for TIDAL, ListenBrainz, Last.fm, public Deezer profiles and
+uploaded playlist files (Exportify CSV, JSPF, XSPF, M3U), which are built but not yet tried
+against the live services (see the [design](docs/design.md)). People connect their accounts
+and tick the playlists to keep, and their favourites; spool finds
 each song on YouTube Music or YouTube, downloads it as Opus, tags it (MusicBrainz ids, cover,
 lyrics), files it into their library and keeps their Navidrome playlists and stars in step.
 Songs no upload fits well enough wait on the *Queue* page for the person to pick one.
@@ -41,11 +43,21 @@ Taking over from TrackKeep: point each person's `library` at their TrackKeep mus
 start, spool reads the files TrackKeep tagged with Spotify ids and does not fetch them again,
 and the Navidrome playlists of the same names are kept and updated instead of made anew.
 
-## Planned
+## Providers
 
-- Several people in one service, each with their own streaming account, Navidrome account and
+| Provider     | Playlists                               | Favourites             | The operator needs                                       |
+| ------------ | --------------------------------------- | ---------------------- | -------------------------------------------------------- |
+| Spotify      | your own and collaborative ones         | Liked Songs            | an app at developer.spotify.com (Premium, five people)   |
+| TIDAL        | your own                                | favourite tracks       | an app at developer.tidal.com                            |
+| ListenBrainz | yours and those made for you            | loved recordings       | nothing                                                  |
+| Last.fm      | (none in its API)                       | loved tracks           | an API key (last.fm/api/account/create)                  |
+| Deezer       | a public profile's                      | its favourite tracks   | nothing (no new apps at Deezer: public profiles only)    |
+| Files        | uploaded Exportify CSV, JSPF, XSPF, M3U | an upload marked so    | nothing                                                  |
+
+## Features
+
+- Several people in one service, each with their own streaming accounts, Navidrome account and
   library.
-- Spotify first, more streaming services behind the same interface (see the design).
 - Playlists become Navidrome playlists; liked songs become starred songs.
 - Sync on the server, on a schedule, without a browser open.
 - Tags from the streaming service and MusicBrainz, cover art, artist pictures, synced lyrics.

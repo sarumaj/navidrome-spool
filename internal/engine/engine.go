@@ -145,9 +145,24 @@ func (e *Engine) Conn(ctx context.Context, person, name string) (*provider.Conn,
 		return nil, c, err
 	}
 	account := c.Account
-	return &provider.Conn{Token: token, Save: func(ctx context.Context, t provider.Token) error {
+	return &provider.Conn{Person: person, Token: token, Save: func(ctx context.Context, t provider.Token) error {
 		return e.SaveToken(ctx, person, name, account, t)
 	}}, c, nil
+}
+
+var errNeedsSignIn = errors.New("the connection needs a new sign-in")
+
+// OpenConn opens the person's connection to a provider for work: a provider everyone has
+// (files) needs none; one waiting for a new sign-in is errNeedsSignIn.
+func (e *Engine) OpenConn(ctx context.Context, person, name string) (*provider.Conn, error) {
+	if _, ok := e.Providers[name].(provider.Builtin); ok {
+		return &provider.Conn{Person: person}, nil
+	}
+	conn, c, err := e.Conn(ctx, person, name)
+	if err == nil && c.Status == store.StatusNeedsSignIn {
+		return nil, errNeedsSignIn
+	}
+	return conn, err
 }
 
 // SaveToken stores a person's token for a provider, sealed.
@@ -287,8 +302,8 @@ func (e *Engine) syncProvider(ctx context.Context, person config.Person, name st
 	if !ok {
 		return nil
 	}
-	conn, c, err := e.Conn(ctx, person.Name, name)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && c.Status == store.StatusNeedsSignIn) {
+	conn, err := e.OpenConn(ctx, person.Name, name)
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, errNeedsSignIn) {
 		return nil
 	}
 	if err != nil {

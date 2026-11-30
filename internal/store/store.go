@@ -83,6 +83,19 @@ var migrations = []string{
 		nd_id TEXT NOT NULL,
 		PRIMARY KEY (person, song)
 	);`,
+	// Songs known by their MusicBrainz recording (ListenBrainz, Last.fm), and the playlists
+	// people upload as files.
+	`ALTER TABLE songs ADD COLUMN mbid TEXT NOT NULL DEFAULT '';
+	CREATE INDEX songs_mbid ON songs (mbid) WHERE mbid != '';
+	CREATE TABLE uploads (
+		id INTEGER PRIMARY KEY,
+		person TEXT NOT NULL,
+		name TEXT NOT NULL,
+		favourites INTEGER NOT NULL DEFAULT 0,
+		tracks TEXT NOT NULL,
+		created INTEGER NOT NULL,
+		UNIQUE (person, name)
+	);`,
 }
 
 // ErrNotFound is returned when there is no such row.
