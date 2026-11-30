@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"git.ciepiela.org/dawid/navidrome-spool/internal/match"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
+)
+
+// Song states.
+const (
+	Waiting = "waiting" // to be searched and downloaded
+	Review  = "review"  // no candidate scored high enough: a person picks one
+	Done    = "done"    // in a library
+	Failed  = "failed"  // gave up after the attempts; a person retries
+	Skipped = "skipped" // a person said not to fetch it
+)
+
+// Favourites is the list name of a provider's favourites among the picks and wants.
+const Favourites = ":favourites"
+
+// Song is a song spool knows, wanted by one or more lists.
+type Song struct {
+	ID          int64
+	Track       provider.Track
+	State       string
+	Owner       string // the person whose library holds the file
+	Path        string // relative to the owner's library
+	SourceURL   string // the upload it came from, or the one a person picked
+	Score       float64
+	Candidates  []match.Candidate
+	Attempts    int
+	LastError   string
+	NextTry     time.Time
+	NavidromeID string
+	Updated     time.Time
+}
+
+const songColumns = `id, track, state, owner, path, source_url, score, candidates, attempts, last_error, next_try, nd_id, updated`
+
+func scanSong(row interface{ Scan(...any) error }) (Song, error) {
+	var s Song
+	var track, cands string
+	var next, updated int64
+	if err := row.Scan(&s.ID, &track, &s.State, &s.Owner, &s.Path, &s.SourceURL, &s.Score, &cands, &s.Attempts,
+		&s.LastError, &next, &s.NavidromeID, &updated); err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal([]byte(track), &s.Track); err != nil {
+		return s, err
+	}
+	if cands != "" {
+		_ = json.Unmarshal([]byte(cands), &s.Candidates)
+	}
+	s.NextTry, s.Updated = time.Unix(next, 0), time.Unix(updated, 0)
+	return s, nil
+}
+
+// Resolve returns the song a provider's track is, by the provider's id, then by ISRC, and
+// creates it (waiting) when there is none. The provider's id is remembered either way.
+func (s *Store) Resolve(ctx context.Context, providerName string, t provider.Track) (int64, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, `SELECT song FROM song_ids WHERE provider = ? AND provider_id = ?`, providerName, t.ID).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	if t.ISRC != "" {
+		err = s.db.QueryRowContext(ctx, `SELECT id FROM songs WHERE isrc = ? ORDER BY id LIMIT 1`, strings.ToUpper(t.ISRC)).Scan(&id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+	}
+	if id == 0 {
+		track, err := json.Marshal(t)
+		if err != nil {
+			return 0, err
+		}
+		res, err := s.db.ExecContext(ctx, `INSERT INTO songs (isrc, track, state, updated) VALUES (?, ?, ?, ?)`,
+			strings.ToUpper(t.ISRC), string(track), Waiting, s.now().Unix())
+		if err != nil {
+			return 0, err
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return 0, err
+		}
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO song_ids (provider, provider_id, song) VALUES (?, ?, ?)`, providerName, t.ID, id)
+	return id, err
+}
+
+// AddKnown records a song found in a library (taken over): done, at its path, with its ids.
+func (s *Store) AddKnown(ctx context.Context, providerName string, t provider.Track, owner, path string) (int64, error) {
+	id, err := s.Resolve(ctx, providerName, t)
+	if err != nil {
+		return 0, err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE songs SET state = ?, owner = ?, path = ?, updated = ? WHERE id = ? AND state != ?`,
+		Done, owner, path, s.now().Unix(), id, Done)
+	return id, err
+}
+
+// Song returns one song.
+func (s *Store) Song(ctx context.Context, id int64) (Song, error) {
+	song, err := scanSong(s.db.QueryRowContext(ctx, `SELECT `+songColumns+` FROM songs WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return song, ErrNotFound
+	}
+	return song, err
+}
+
+// NextWaiting returns the waiting song to fetch next: one some list wants, whose time has
+// come, the longest waiting first.
+func (s *Store) NextWaiting(ctx context.Context) (Song, error) {
+	song, err := scanSong(s.db.QueryRowContext(ctx, `SELECT `+songColumns+` FROM songs
+		WHERE state = ? AND next_try <= ? AND EXISTS (SELECT 1 FROM wants WHERE wants.song = songs.id)
+		ORDER BY next_try, id LIMIT 1`, Waiting, s.now().Unix()))
+	if errors.Is(err, sql.ErrNoRows) {
+		return song, ErrNotFound
+	}
+	return song, err
+}
+
+// UpdateSong writes a song's state and what came with it.
+func (s *Store) UpdateSong(ctx context.Context, song Song) error {
+	var cands []byte
+	if len(song.Candidates) > 0 {
+		var err error
+		if cands, err = json.Marshal(song.Candidates); err != nil {
+			return err
+		}
+	}
+	track, err := json.Marshal(song.Track)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE songs SET track = ?, state = ?, owner = ?, path = ?, source_url = ?, score = ?,
+		candidates = ?, attempts = ?, last_error = ?, next_try = ?, nd_id = ?, updated = ? WHERE id = ?`,
+		string(track), song.State, song.Owner, song.Path, song.SourceURL, song.Score, string(cands), song.Attempts,
+		song.LastError, song.NextTry.Unix(), song.NavidromeID, s.now().Unix(), song.ID)
+	return err
+}
+
+// FirstWanter is the person whose list wanted the song first (the earliest pick), who gets the
+// file in their library.
+func (s *Store) FirstWanter(ctx context.Context, song int64) (person, providerName string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT wants.person, wants.provider FROM wants
+		JOIN picks USING (person, provider, list) WHERE wants.song = ? ORDER BY picks.rowid LIMIT 1`, song).Scan(&person, &providerName)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return person, providerName, err
+}
+
+// Pick is a list a person chose to keep: a playlist, or their favourites (Favourites).
+type Pick struct {
+	Person, Provider, List, Name string
+	Version                      string
+	Synced                       time.Time
+	NavidromePlaylist            string
+	LastError                    string
+}
+
+// Picks returns a person's picks ("" for everyone's).
+func (s *Store) Picks(ctx context.Context, person string) ([]Pick, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT person, provider, list, name, version, synced, nd_playlist, last_error
+		FROM picks WHERE ? = '' OR person = ? ORDER BY person, provider, rowid`, person, person)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Pick
+	for rows.Next() {
+		var p Pick
+		var synced int64
+		if err := rows.Scan(&p.Person, &p.Provider, &p.List, &p.Name, &p.Version, &synced, &p.NavidromePlaylist, &p.LastError); err != nil {
+			return nil, err
+		}
+		p.Synced = time.Unix(synced, 0)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// SetPicks makes the person's picks at a provider exactly these lists (id to name), keeping
+// what is known of those that stay. Lists no longer picked lose their wants; their Navidrome
+// playlists stay as they are.
+func (s *Store) SetPicks(ctx context.Context, person, providerName string, lists map[string]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `SELECT list FROM picks WHERE person = ? AND provider = ?`, person, providerName)
+	if err != nil {
+		return err
+	}
+	var old []string
+	for rows.Next() {
+		var l string
+		if err := rows.Scan(&l); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		old = append(old, l)
+	}
+	_ = rows.Close()
+	for _, l := range old {
+		if _, keep := lists[l]; !keep {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM picks WHERE person = ? AND provider = ? AND list = ?`, person, providerName, l); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM wants WHERE person = ? AND provider = ? AND list = ?`, person, providerName, l); err != nil {
+				return err
+			}
+		}
+	}
+	for l, name := range lists {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO picks (person, provider, list, name) VALUES (?, ?, ?, ?)
+			ON CONFLICT (person, provider, list) DO UPDATE SET name = excluded.name`, person, providerName, l, name); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// UpdatePick records a list's sync: its version, Navidrome playlist and last error.
+func (s *Store) UpdatePick(ctx context.Context, p Pick) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE picks SET name = ?, version = ?, synced = ?, nd_playlist = ?, last_error = ?
+		WHERE person = ? AND provider = ? AND list = ?`, p.Name, p.Version, p.Synced.Unix(), p.NavidromePlaylist, p.LastError,
+		p.Person, p.Provider, p.List)
+	return err
+}
+
+// SetWants replaces a list's songs, in order.
+func (s *Store) SetWants(ctx context.Context, person, providerName, list string, songs []int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM wants WHERE person = ? AND provider = ? AND list = ?`, person, providerName, list); err != nil {
+		return err
+	}
+	for i, id := range songs {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO wants (person, provider, list, position, song) VALUES (?, ?, ?, ?, ?)`,
+			person, providerName, list, i, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Wanted returns a list's songs in order.
+func (s *Store) Wanted(ctx context.Context, person, providerName, list string) ([]Song, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+prefixed("songs.", songColumns)+` FROM wants JOIN songs ON songs.id = wants.song
+		WHERE wants.person = ? AND wants.provider = ? AND wants.list = ? ORDER BY wants.position`, person, providerName, list)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows)
+}
+
+func prefixed(prefix, columns string) string {
+	parts := strings.Split(columns, ", ")
+	for i, p := range parts {
+		parts[i] = prefix + p
+	}
+	return strings.Join(parts, ", ")
+}
+
+func collect(rows *sql.Rows) ([]Song, error) {
+	defer func() { _ = rows.Close() }()
+	var out []Song
+	for rows.Next() {
+		song, err := scanSong(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, song)
+	}
+	return out, rows.Err()
+}
+
+// SongsOf returns the songs a person's lists want ("" for everyone's) in the given states
+// (none: all), the most recently changed first, at most limit.
+func (s *Store) SongsOf(ctx context.Context, person string, states []string, limit int) ([]Song, error) {
+	query := `SELECT ` + songColumns + ` FROM songs WHERE (? = '' OR EXISTS (SELECT 1 FROM wants WHERE wants.song = songs.id AND wants.person = ?))`
+	args := []any{person, person}
+	if len(states) > 0 {
+		query += ` AND state IN (?` + strings.Repeat(", ?", len(states)-1) + `)`
+		for _, st := range states {
+			args = append(args, st)
+		}
+	}
+	query += ` ORDER BY updated DESC, id DESC LIMIT ?`
+	rows, err := s.db.QueryContext(ctx, query, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows)
+}
+
+// Counts returns how many wanted songs are in each state, for a person ("" for everyone).
+func (s *Store) Counts(ctx context.Context, person string) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT state, COUNT(*) FROM songs WHERE EXISTS
+		(SELECT 1 FROM wants WHERE wants.song = songs.id AND (? = '' OR wants.person = ?)) GROUP BY state`, person, person)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var st string
+		var n int
+		if err := rows.Scan(&st, &n); err != nil {
+			return nil, err
+		}
+		out[st] = n
+	}
+	return out, rows.Err()
+}
+
+// Wants says whether a person's lists want the song (a person may act only on their songs).
+func (s *Store) Wants(ctx context.Context, person string, song int64) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM wants WHERE person = ? AND song = ?`, person, song).Scan(&n)
+	return n > 0, err
+}
+
+// Stars returns the songs spool starred for a person: song id to Navidrome id.
+func (s *Store) Stars(ctx context.Context, person string) (map[int64]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT song, nd_id FROM stars WHERE person = ?`, person)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var nd string
+		if err := rows.Scan(&id, &nd); err != nil {
+			return nil, err
+		}
+		out[id] = nd
+	}
+	return out, rows.Err()
+}
+
+// SetStar records that spool starred (true) or unstarred (false) a song for a person.
+func (s *Store) SetStar(ctx context.Context, person string, song int64, navidromeID string, starred bool) error {
+	var err error
+	if starred {
+		_, err = s.db.ExecContext(ctx, `INSERT OR REPLACE INTO stars (person, song, nd_id) VALUES (?, ?, ?)`, person, song, navidromeID)
+	} else {
+		_, err = s.db.ExecContext(ctx, `DELETE FROM stars WHERE person = ? AND song = ?`, person, song)
+	}
+	return err
+}
+
+// Retry puts failed or skipped songs back in the queue (ids none: all of the person's failed).
+func (s *Store) Retry(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE songs SET state = ?, attempts = 0, next_try = 0, last_error = '', updated = ?
+		WHERE id = ? AND state IN (?, ?, ?)`, Waiting, s.now().Unix(), id, Failed, Skipped, Review)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("song %d cannot be retried now", id)
+	}
+	return nil
+}

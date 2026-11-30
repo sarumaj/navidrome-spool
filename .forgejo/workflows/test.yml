@@ -64,6 +64,10 @@ jobs:
           go-test-json: /tmp/go-test.json
           coverage: /tmp/cover.out
 
+      # The Dockerfile's checksums are those the projects publish for its versions.
+      - name: Checksums
+        run: scripts/update-checksums.sh --check
+
       # Known vulnerabilities reachable from the code (call analysis).
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
@@ -83,6 +87,30 @@ jobs:
           tar -xzf dist/navidrome-spool_*_linux_amd64.tar.gz -C /tmp
           /tmp/navidrome-spool_*_linux_amd64/navidrome-spool version
           if ldd /tmp/navidrome-spool_*_linux_amd64/navidrome-spool; then echo "::error::not static"; exit 1; fi
+
+  # The image, built in the rootless Docker of ubuntu-latest (the owner's runner; docker jobs
+  # have no Docker), and each of its tools started once.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        run: *checkout
+
+      - name: Build
+        run: docker build --pull --build-arg VERSION="${GITHUB_SHA:0:7}" -t navidrome-spool:ci .
+
+      - name: Start each tool
+        run: |
+          docker run --rm navidrome-spool:ci version
+          docker run --rm --entrypoint yt-dlp navidrome-spool:ci --version
+          docker run --rm --entrypoint deno navidrome-spool:ci --version
+          docker run --rm --entrypoint ffmpeg navidrome-spool:ci -hide_banner -version
+          docker run --rm --entrypoint id navidrome-spool:ci -u | grep -qx 10070
+
+      - name: Clean up
+        if: always()
+        run: docker image rm -f navidrome-spool:ci || true
 
   docs:
     runs-on: docker

@@ -8,10 +8,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"git.ciepiela.org/dawid/navidrome-spool/internal/config"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/engine"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/match"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/spotify/spotifytest"
@@ -23,7 +26,8 @@ const conf = `
 public_url: https://spool.example.org
 auth: { header: Remote-User, trusted_proxies: [192.0.2.1] }
 providers: { spotify: { client_id: client } }
-people: [{ name: anna }, { name: ben }]
+navidrome: { url: http://navidrome:4533 }
+people: [{ name: anna, library: /music/anna }, { name: ben, library: /music/ben }]
 `
 
 type env struct {
@@ -49,7 +53,10 @@ func setup(t *testing.T) *env {
 	t.Cleanup(fake.Close)
 	sp := spotify.New("client", http.DefaultClient)
 	sp.AccountsURL, sp.APIURL = fake.AccountsURL(), fake.APIURL()
-	s := &Server{Config: c, Store: db, Box: box, Providers: map[string]provider.Provider{"spotify": sp}}
+	providers := map[string]provider.Provider{"spotify": sp}
+	eng := engine.New()
+	eng.Config, eng.Store, eng.Box, eng.Providers = c, db, box, providers
+	s := &Server{Config: c, Store: db, Box: box, Providers: providers, Engine: eng}
 	h, err := s.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +112,9 @@ func TestOnlyTrustedProxyAndKnownPeople(t *testing.T) {
 	}
 	if rec := e.do("GET", "/healthz", "", nil); rec.Code != http.StatusOK {
 		t.Errorf("healthz: %d", rec.Code)
+	}
+	if rec := e.do("GET", "/icon.svg", "", nil); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/svg+xml" {
+		t.Errorf("icon: %d", rec.Code)
 	}
 }
 
@@ -177,5 +187,61 @@ func TestRevokedSignInAsksAgain(t *testing.T) {
 	}
 	if c, _ := e.store.GetConnection(context.Background(), "anna", "spotify"); c.Status != store.StatusNeedsSignIn {
 		t.Errorf("status %q", c.Status)
+	}
+}
+
+func (e *env) post(target, person string, form url.Values) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", target, strings.NewReader(form.Encode()))
+	req.RemoteAddr = "192.0.2.1:4000"
+	req.Header.Set("Remote-User", person)
+	req.Header.Set("Origin", "https://spool.example.org")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestPicksAndReview(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	e.fake.Playlists = []map[string]any{
+		spotifytest.Playlist("own", "Road trip", "anna", 1, false),
+		spotifytest.Playlist("followed", "Today's Hits", "spotify", 50, false),
+	}
+	e.connect("anna", "anna")
+	rec := e.post("/picks/spotify", "anna", url.Values{"list": {"own", "followed", "made-up", store.Favourites}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("picks: %d %s", rec.Code, rec.Body)
+	}
+	picks, _ := e.store.Picks(ctx, "anna")
+	if len(picks) != 2 || picks[0].List != "own" && picks[1].List != "own" {
+		t.Fatalf("only readable, known lists are picked: %+v", picks)
+	}
+	if body := e.do("GET", "/", "anna", nil).Body.String(); !strings.Contains(body, `value="own" checked`) {
+		t.Errorf("the pick is not ticked")
+	}
+
+	// A song waiting for review, wanted by anna only.
+	id, _ := e.store.Resolve(ctx, "spotify", provider.Track{ID: "t1", Title: "Obscure"})
+	_ = e.store.SetWants(ctx, "anna", "spotify", "own", []int64{id})
+	song, _ := e.store.Song(ctx, id)
+	song.State = store.Review
+	song.Candidates = []match.Candidate{{URL: "https://www.youtube.com/watch?v=abc", Title: "Obscure"}}
+	_ = e.store.UpdateSong(ctx, song)
+	if body := e.do("GET", "/queue", "anna", nil).Body.String(); !strings.Contains(body, "Obscure") || !strings.Contains(body, "Take") {
+		t.Errorf("queue: %s", body)
+	}
+	if rec := e.post("/songs/"+strconv.FormatInt(id, 10)+"/pick", "ben", url.Values{"candidate": {"0"}}); rec.Code != http.StatusNotFound {
+		t.Errorf("ben picked anna's song: %d", rec.Code)
+	}
+	if rec := e.post("/songs/"+strconv.FormatInt(id, 10)+"/pick", "anna", url.Values{"url": {"https://evil.example.org/x"}}); rec.Code != http.StatusBadRequest {
+		t.Errorf("a foreign address was taken: %d", rec.Code)
+	}
+	if rec := e.post("/songs/"+strconv.FormatInt(id, 10)+"/pick", "anna", url.Values{"candidate": {"0"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("pick: %d %s", rec.Code, rec.Body)
+	}
+	song, _ = e.store.Song(ctx, id)
+	if song.State != store.Waiting || song.SourceURL != "https://www.youtube.com/watch?v=abc" {
+		t.Errorf("%+v", song)
 	}
 }

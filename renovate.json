@@ -1,19 +1,31 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>dawid/renovate-config", "docker:pinDigests"],
+  "extends": [
+    "local>dawid/renovate-config",
+    "docker:pinDigests",
+    "customManagers:dockerfileVersions"
+  ],
   "customManagers": [
     {
       "description": "The Go tools CI runs at a pinned release (go run module/cmd@vX.Y.Z)",
       "customType": "regex",
-      "managerFilePatterns": ["/^\\.forgejo/workflows/.+\\.ya?ml$/"],
-      "matchStrings": ["go run (?<depName>[^@\\s]+?)(?:/cmd/[^@\\s]+)?@(?<currentValue>v[^\\s]+)"],
+      "managerFilePatterns": [
+        "/^\\.forgejo/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "go run (?<depName>[^@\\s]+?)(?:/cmd/[^@\\s]+)?@(?<currentValue>v[^\\s]+)"
+      ],
       "datasourceTemplate": "go"
     },
     {
       "description": "The npm tools CI runs at a pinned release (npx --yes package@X.Y.Z, npm install package@X.Y.Z)",
       "customType": "regex",
-      "managerFilePatterns": ["/^\\.forgejo/workflows/.+\\.ya?ml$/"],
-      "matchStrings": ["(?:npx --yes |--no-fund |\\s)(?<depName>@?[a-z0-9][a-z0-9./-]*)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "managerFilePatterns": [
+        "/^\\.forgejo/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "(?:npx --yes |--no-fund |\\s)(?<depName>@?[a-z0-9][a-z0-9./-]*)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
       "datasourceTemplate": "npm"
     }
   ]

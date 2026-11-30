@@ -15,7 +15,18 @@ behaviour changes.
   migration is never changed.
 - `internal/provider/`: the provider interface; `spotify/` the Spotify provider and
   `spotify/spotifytest/` its stand-in for tests.
-- `internal/web/`: sign-in by trusted header, the providers' OAuth with PKCE, the pages.
+- `internal/engine/`: the work: sync of the picked lists (`engine.go`), the queue's fetch,
+  tags and filing (`fetch.go`), Navidrome's playlists and stars (`reconcile.go`), taking over a
+  TrackKeep library (`Adopt`).
+- `internal/match/`: scoring a source's candidate for a track. `internal/source/`: yt-dlp
+  (search, download), run without a shell, its process group killed on timeout.
+- `internal/tags/`: Ogg Opus comments in pure Go (`testdata/sine.opus` made by ffmpeg).
+- `internal/library/`: the layout of a library and safe names. `internal/metadata/`:
+  MusicBrainz, the Cover Art Archive, LRCLIB. `internal/navidrome/`: the Subsonic API.
+- `internal/web/`: sign-in by trusted header, the providers' OAuth with PKCE, the pages, the
+  queue and review, `/metrics`.
+- `Dockerfile`: the image; `scripts/update-checksums.sh` keeps its pinned checksums, run on
+  Renovate's branches by the regenerate bot (`.forgejo/regenerate.yml`).
 - `docs/`: the design. `examples/`: configuration.
 - `scripts/`: the release build (`dist.sh`, `publish.sh`) and CI's Mermaid check.
 

@@ -32,6 +32,57 @@ var migrations = []string{
 		sealed BLOB NOT NULL,
 		created INTEGER NOT NULL
 	);`,
+	// Songs and what wants them (docs/design.md, Storage).
+	`CREATE TABLE songs (
+		id INTEGER PRIMARY KEY,
+		isrc TEXT NOT NULL DEFAULT '',
+		track TEXT NOT NULL,
+		state TEXT NOT NULL,
+		owner TEXT NOT NULL DEFAULT '',
+		path TEXT NOT NULL DEFAULT '',
+		source_url TEXT NOT NULL DEFAULT '',
+		score REAL NOT NULL DEFAULT 0,
+		candidates TEXT NOT NULL DEFAULT '',
+		attempts INTEGER NOT NULL DEFAULT 0,
+		last_error TEXT NOT NULL DEFAULT '',
+		next_try INTEGER NOT NULL DEFAULT 0,
+		nd_id TEXT NOT NULL DEFAULT '',
+		updated INTEGER NOT NULL
+	);
+	CREATE INDEX songs_isrc ON songs (isrc) WHERE isrc != '';
+	CREATE INDEX songs_state ON songs (state, next_try);
+	CREATE TABLE song_ids (
+		provider TEXT NOT NULL,
+		provider_id TEXT NOT NULL,
+		song INTEGER NOT NULL REFERENCES songs (id) ON DELETE CASCADE,
+		PRIMARY KEY (provider, provider_id)
+	);
+	CREATE TABLE picks (
+		person TEXT NOT NULL,
+		provider TEXT NOT NULL,
+		list TEXT NOT NULL,
+		name TEXT NOT NULL,
+		version TEXT NOT NULL DEFAULT '',
+		synced INTEGER NOT NULL DEFAULT 0,
+		nd_playlist TEXT NOT NULL DEFAULT '',
+		last_error TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (person, provider, list)
+	);
+	CREATE TABLE wants (
+		person TEXT NOT NULL,
+		provider TEXT NOT NULL,
+		list TEXT NOT NULL,
+		position INTEGER NOT NULL,
+		song INTEGER NOT NULL REFERENCES songs (id) ON DELETE CASCADE,
+		PRIMARY KEY (person, provider, list, position)
+	);
+	CREATE INDEX wants_song ON wants (song);
+	CREATE TABLE stars (
+		person TEXT NOT NULL,
+		song INTEGER NOT NULL,
+		nd_id TEXT NOT NULL,
+		PRIMARY KEY (person, song)
+	);`,
 }
 
 // ErrNotFound is returned when there is no such row.

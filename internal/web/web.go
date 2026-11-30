@@ -11,7 +11,6 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -24,6 +23,7 @@ import (
 	"time"
 
 	"git.ciepiela.org/dawid/navidrome-spool/internal/config"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/engine"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/secret"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/store"
@@ -31,6 +31,11 @@ import (
 
 //go:embed templates/*.html
 var templateFiles embed.FS
+
+// icon is the app's icon (two spools), for a start page's tile.
+//
+//go:embed templates/icon.svg
+var icon []byte
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"minutes": func(d time.Duration) string {
@@ -47,6 +52,7 @@ type Server struct {
 	Store     *store.Store
 	Box       *secret.Box
 	Providers map[string]provider.Provider
+	Engine    *engine.Engine
 	// Unix is true when the server listens on a Unix socket (the "unix" trusted source).
 	Unix    bool
 	Log     *slog.Logger
@@ -54,6 +60,14 @@ type Server struct {
 }
 
 type personKey struct{}
+
+// MetricsHandler serves /metrics alone, for a listener of its own (metrics.listen): it names
+// the people, so it is not on the public address.
+func (s *Server) MetricsHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", s.metrics)
+	return mux
+}
 
 // Handler returns the routes, behind the sign-in.
 func (s *Server) Handler() (http.Handler, error) {
@@ -74,8 +88,17 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /connect/{provider}/remove", s.remove)
 	mux.HandleFunc("GET /playlists/{provider}/{id}", s.playlist)
 	mux.HandleFunc("GET /favourites/{provider}", s.favourites)
+	mux.HandleFunc("POST /picks/{provider}", s.setPicks)
+	mux.HandleFunc("POST /sync", s.syncNow)
+	mux.HandleFunc("GET /queue", s.queue)
+	mux.HandleFunc("POST /songs/{id}/{action}", s.songAction)
 	outer := http.NewServeMux()
 	outer.HandleFunc("GET /healthz", s.healthz)
+	outer.HandleFunc("GET /icon.svg", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write(icon)
+	})
 	outer.Handle("/", s.signedIn(mux))
 	return securityHeaders(outer), nil
 }
@@ -83,7 +106,7 @@ func (s *Server) Handler() (http.Handler, error) {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src https:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		next.ServeHTTP(w, r)
@@ -166,45 +189,12 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, messag
 	s.render(w, "error.html", map[string]any{"Person": personOf(r).Name, "Message": message})
 }
 
-// conn opens the person's connection to a provider; ok is false when there is none.
 func (s *Server) conn(ctx context.Context, person, name string) (*provider.Conn, store.Connection, error) {
-	c, err := s.Store.GetConnection(ctx, person, name)
-	if err != nil {
-		return nil, c, err
-	}
-	purpose := name + "/" + person
-	plain, err := s.Box.Open(c.Sealed, purpose)
-	if err != nil {
-		return nil, c, err
-	}
-	var token provider.Token
-	if err := json.Unmarshal(plain, &token); err != nil {
-		return nil, c, err
-	}
-	return &provider.Conn{Token: token, Save: func(ctx context.Context, t provider.Token) error {
-		return s.saveToken(ctx, person, name, c.Account, t)
-	}}, c, nil
+	return s.Engine.Conn(ctx, person, name)
 }
 
-func (s *Server) saveToken(ctx context.Context, person, name, account string, t provider.Token) error {
-	plain, err := json.Marshal(t)
-	if err != nil {
-		return err
-	}
-	sealed, err := s.Box.Seal(plain, name+"/"+person)
-	if err != nil {
-		return err
-	}
-	return s.Store.SaveConnection(ctx, store.Connection{Person: person, Provider: name, Sealed: sealed, Account: account})
-}
-
-// signInLost marks the connection as needing a new sign-in when the provider refused it.
 func (s *Server) signInLost(ctx context.Context, person, name string, err error) {
-	if errors.Is(err, provider.ErrSignIn) {
-		if e := s.Store.SetStatus(ctx, person, name, store.StatusNeedsSignIn); e != nil {
-			s.Log.Error("status", "person", person, "provider", name, "error", e)
-		}
-	}
+	s.Engine.SignInLost(ctx, person, name, err)
 }
 
 type providerView struct {
@@ -213,6 +203,7 @@ type providerView struct {
 	NeedsSignIn   bool
 	Account       string
 	Playlists     []provider.Playlist
+	Picked        map[string]store.Pick
 	Error         string
 }
 
@@ -223,10 +214,21 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	picks, err := s.Store.Picks(r.Context(), person.Name)
+	if err != nil {
+		s.fail(w, r, http.StatusInternalServerError, "The picks could not be read.")
+		return
+	}
+	counts, _ := s.Store.Counts(r.Context(), person.Name)
 	views := make([]providerView, 0, len(names))
 	for _, name := range names {
 		p := s.Providers[name]
-		v := providerView{Name: name, Display: p.Display()}
+		v := providerView{Name: name, Display: p.Display(), Picked: map[string]store.Pick{}}
+		for _, pick := range picks {
+			if pick.Provider == name {
+				v.Picked[pick.List] = pick
+			}
+		}
 		conn, c, err := s.conn(r.Context(), person.Name, name)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
@@ -246,7 +248,8 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		}
 		views = append(views, v)
 	}
-	s.render(w, "home.html", map[string]any{"Person": person.Name, "Providers": views})
+	s.render(w, "home.html", map[string]any{"Person": person.Name, "Providers": views, "Counts": counts,
+		"Favourites": store.Favourites, "LastSync": s.Engine.LastSync(person.Name), "ProxyUp": s.Engine.ProxyUp.Load()})
 }
 
 func (s *Server) oauth(w http.ResponseWriter, r *http.Request) (provider.OAuth, bool) {
@@ -320,7 +323,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadGateway, p.Display()+" signed you in, but your account could not be read: "+err.Error())
 		return
 	}
-	if err := s.saveToken(r.Context(), person.Name, p.Name(), account, conn.Token); err != nil {
+	if err := s.Engine.SaveToken(r.Context(), person.Name, p.Name(), account, conn.Token); err != nil {
 		s.Log.Error("save connection", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "The connection could not be saved.")
 		return
