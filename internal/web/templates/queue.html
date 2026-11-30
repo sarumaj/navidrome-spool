@@ -8,8 +8,8 @@
   {{if .Admin}}<div class="actions">{{if .All}}<a class="button secondary" href="/queue">Only mine</a>{{else}}<a class="button secondary" href="/queue?all=1">Everyone's</a>{{end}}</div>{{end}}
 </div>
 
-{{if not .ProxyUp}}<div class="notice warn" role="alert"><div><strong>The home connection does not answer.</strong>
-  <p>The queue waits until it is back; no song fails for it.</p></div></div>{{end}}
+<div class="notice warn" role="alert" data-live-proxy {{if .ProxyUp}}hidden{{end}}><div><strong>The home connection does not answer.</strong>
+  <p>The queue waits until it is back; no song fails for it.</p></div></div>
 
 {{template "fetching" .Fetching}}
 

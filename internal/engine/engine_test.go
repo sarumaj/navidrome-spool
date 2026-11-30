@@ -52,7 +52,10 @@ func (f *finder) Find(_ context.Context, _ []string, t provider.Track) ([]match.
 	}, nil
 }
 
-func (f *finder) Download(_ context.Context, c match.Candidate, dir string, _ int) (string, error) {
+func (f *finder) Download(_ context.Context, c match.Candidate, dir string, _ int, progress func(float64)) (string, error) {
+	if progress != nil {
+		progress(50)
+	}
 	if f.failFirst && strings.HasSuffix(c.ID, "-a") {
 		return "", source.ErrSource
 	}
@@ -223,6 +226,8 @@ people: [{ name: anna, library: ` + dir + `/anna }, { name: ben, library: ` + di
 	e.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	e.Sleep = func(context.Context, time.Duration) error { return nil }
 	anna, _ := c.Person("anna")
+	_ = db.Agree(context.Background(), "anna")
+	_ = db.Agree(context.Background(), "ben")
 	if err := e.SaveToken(context.Background(), "anna", "spotify", "Anna", provider.Token{Access: fake.Access, Refresh: fake.Refresh, Expiry: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -574,5 +579,35 @@ func TestAWatchedFileThatDoesNotReadKeepsItsPlaylist(t *testing.T) {
 	}
 	if picks, _ := v.e.Store.Picks(ctx, "anna"); len(picks) != 1 {
 		t.Errorf("the playlist went: %+v", picks)
+	}
+}
+
+func TestNothingIsFetchedBeforeTheConfirmation(t *testing.T) {
+	ctx := context.Background()
+	v := setup(t)
+	_, _ = v.e.Store.SaveUpload(ctx, store.Upload{Person: "ben", Name: "x", Tracks: []provider.Track{{ID: "b1", Title: "Ben's song", Artists: []string{"A"}}}})
+	ben, _ := v.e.Config.Person("ben")
+	// Ben's confirmation taken back (the setup gave it): his songs wait.
+	_ = v.e.Store.Agree(ctx, "ben")
+	if _, err := v.e.Store.DB().ExecContext(ctx, `DELETE FROM agreements WHERE person = 'ben'`); err != nil {
+		t.Fatal(err)
+	}
+	v.e.Providers["files"] = &files.Files{Store: v.e.Store}
+	ups, _ := v.e.Store.Uploads(ctx, "ben", false)
+	_ = v.e.Store.AddPick(ctx, "ben", "files", strconv.FormatInt(ups[0].ID, 10), "x")
+	_ = v.e.SyncPerson(ctx, ben)
+	song, _ := v.e.Store.NextWaiting(ctx)
+	v.e.Fetch(ctx, song)
+	if v.finder.downloads != 0 {
+		t.Fatal("fetched before the confirmation")
+	}
+	if s, _ := v.e.Store.Song(ctx, song.ID); !strings.Contains(s.LastError, "confirmation") || !s.NextTry.After(time.Now()) {
+		t.Fatalf("%+v", s)
+	}
+	_ = v.e.Store.Agree(ctx, "ben")
+	_ = v.e.Store.Release(ctx, "ben")
+	v.drain(t)
+	if v.finder.downloads != 1 {
+		t.Errorf("%d downloads after the confirmation", v.finder.downloads)
 	}
 }

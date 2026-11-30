@@ -19,6 +19,9 @@ func (s *Server) setPicks(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusForbidden, "This form was not sent from this site.")
 		return
 	}
+	if !s.agreed(w, r) {
+		return
+	}
 	person := personOf(r)
 	name := r.PathValue("provider")
 	p, ok := s.Providers[name]
@@ -108,6 +111,9 @@ func (s *Server) songAction(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.PathValue("action") {
 	case "pick":
+		if !s.agreed(w, r) {
+			return
+		}
 		address := strings.TrimSpace(r.PostFormValue("url"))
 		if i, err := strconv.Atoi(r.PostFormValue("candidate")); err == nil && address == "" && i >= 0 && i < len(song.Candidates) {
 			address = song.Candidates[i].URL

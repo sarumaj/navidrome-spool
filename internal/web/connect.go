@@ -62,6 +62,9 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusForbidden, "This form was not sent from this site.")
 		return
 	}
+	if !s.agreed(w, r) {
+		return
+	}
 	person := personOf(r)
 	r.Body = http.MaxBytesReader(w, r.Body, files.MaxSize+1<<20)
 	file, header, err := r.FormFile("file")

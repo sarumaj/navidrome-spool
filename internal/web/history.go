@@ -112,6 +112,9 @@ func (s *Server) restoreSnapshot(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusForbidden, "This form was not sent from this site.")
 		return
 	}
+	if !s.agreed(w, r) {
+		return
+	}
 	snap, ok := s.snapshot(w, r)
 	if !ok {
 		return

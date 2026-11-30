@@ -8,13 +8,13 @@
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js" defer></script>
 </head>
-<body>
+<body data-live="{{if or (eq .Nav "library") (eq .Nav "queue")}}{{.Nav}}{{end}}" data-queue-key="{{.QueueKey}}">
 <a class="skip" href="#main">Skip to the content</a>
 <header class="topbar">
   <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32"><span>spool</span></a>
   <nav class="nav" aria-label="Main">
     <a href="/" {{if eq .Nav "library"}}aria-current="page"{{end}}>Library</a>
-    <a href="/queue" {{if eq .Nav "queue"}}aria-current="page"{{end}}>Queue{{if .ReviewCount}} <span class="count" title="{{.ReviewCount}} songs need your choice">{{.ReviewCount}}<span class="visually-hidden"> need your choice</span></span>{{end}}</a>
+    <a href="/queue" {{if eq .Nav "queue"}}aria-current="page"{{end}}>Queue <span class="count" data-s="review" {{if not .ReviewCount}}hidden{{end}}>{{.ReviewCount}}</span><span class="visually-hidden"> songs need your choice</span></a>
   </nav>
   <div class="user"><span class="avatar" aria-hidden="true">{{initial .Person}}</span><span>{{.Person}}</span></div>
 </header>
@@ -25,11 +25,21 @@
 </body>
 </html>
 {{end}}
-{{define "fetching"}}{{with .}}<div class="panel now" role="status">
+{{define "fetching"}}<div class="panel now" data-live-fetching {{if not .}}hidden{{end}}>
   <span class="pulse" aria-hidden="true"></span>
-  <div><strong>Now {{.Step}}: {{.Song.Track.Title}}</strong>
-    <p class="muted small">{{join .Song.Track.Artists}}{{with .Song.Track.Album}} · {{.}}{{end}} · started {{ago .Started}}</p></div>
-</div>{{end}}{{end}}
+  <div class="now-text">
+    <strong>Now <span data-f="step">{{with .}}{{.Step}}{{end}}</span>: <span data-f="title">{{with .}}{{.Song.Track.Title}}{{end}}</span></strong>
+    <p class="muted small"><span data-f="sub">{{with .}}{{join .Song.Track.Artists}}{{with .Song.Track.Album}} · {{.}}{{end}}{{end}}</span> · started <span data-f="started">{{with .}}{{ago .Started}}{{end}}</span></p>
+    <div class="download" data-f="download" {{if not .}}hidden{{else if ne .Step "downloading"}}hidden{{end}}>
+      <div class="bar" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{with .}}{{printf "%.0f" .Percent}}{{else}}0{{end}}" data-f="bar"><span class="done w{{with .}}{{printf "%.0f" .Percent}}{{else}}0{{end}}" data-f="fill"></span></div>
+      <span class="small muted" data-f="percent">{{with .}}{{printf "%.0f" .Percent}}{{else}}0{{end}} %</span>
+    </div>
+  </div>
+</div>{{end}}
+{{define "bar"}}<div class="bar" role="img" aria-label="{{.Done}} of {{.Wanted}} songs in Navidrome" data-b="bar">
+  <span class="done w{{pct .Done .Wanted}}" data-b="done"></span><span class="waiting w{{pct .Waiting .Wanted}}" data-b="waiting"></span><span class="review w{{pct .Review .Wanted}}" data-b="review"></span><span class="failed w{{pct .Failed .Wanted}}" data-b="failed"></span>
+</div>
+<div class="legend"><span class="done"><span data-b="n-done">{{.Done}}</span> in Navidrome</span><span class="waiting" {{if not .Waiting}}hidden{{end}}><span data-b="n-waiting">{{.Waiting}}</span> to fetch</span><span class="review" {{if not .Review}}hidden{{end}}><span data-b="n-review">{{.Review}}</span> to choose</span><span class="failed" {{if not .Failed}}hidden{{end}}><span data-b="n-failed">{{.Failed}}</span> failed</span></div>{{end}}
 {{define "songcell"}}<div class="song">
   {{if .CoverURL}}<img src="{{.CoverURL}}" alt="" width="40" height="40" loading="lazy">{{else}}<span class="thumb" aria-hidden="true"></span>{{end}}
   <div><div class="title">{{.Title}}</div><div class="sub">{{join .Artists}}{{with .Album}} · {{.}}{{end}}</div></div>
