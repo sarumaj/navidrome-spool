@@ -1,0 +1,32 @@
+{{template "head" "Home"}}{{template "top" .Person}}
+{{range .Providers}}
+<section>
+  <h2>{{.Display}}</h2>
+  {{if not .Connected}}
+    {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
+    <p><a class="button" href="/connect/{{.Name}}">Connect {{.Display}}</a></p>
+  {{else}}
+    <p>Connected as <strong>{{.Account}}</strong>.
+      {{if .NeedsSignIn}}<span class="warn">{{.Display}} wants you to sign in again.</span> <a class="button" href="/connect/{{.Name}}">Connect again</a>{{end}}
+      <form method="post" action="/connect/{{.Name}}/remove"><button class="quiet">Disconnect</button></form>
+    </p>
+    {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
+    {{if not .NeedsSignIn}}
+    <table>
+      <tr><th>Playlist</th><th>Owner</th><th>Songs</th></tr>
+      <tr><td><a href="/favourites/{{.Name}}">Favourites</a></td><td class="muted">you</td><td></td></tr>
+      {{$name := .Name}}
+      {{range .Playlists}}
+      <tr>
+        <td>{{if .Readable}}<a href="/playlists/{{$name}}/{{.ID}}">{{.Name}}</a>{{else}}{{.Name}}<br><small class="muted">{{.Why}}</small>{{end}}</td>
+        <td>{{.Owner}}</td><td>{{.Total}}</td>
+      </tr>
+      {{end}}
+    </table>
+    {{end}}
+  {{end}}
+</section>
+{{else}}
+<p class="muted">No provider is configured.</p>
+{{end}}
+{{template "foot"}}

@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Package web is spool's web UI: who is signed in (a trusted reverse proxy's header), the
+// providers' sign-ins (OAuth with PKCE) and the pages that list a person's playlists and
+// favourites. Server-rendered HTML; each person sees their own connections only.
+package web
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"git.ciepiela.org/dawid/navidrome-spool/internal/config"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/secret"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/store"
+)
+
+//go:embed templates/*.html
+var templateFiles embed.FS
+
+var templates = template.Must(template.New("").Funcs(template.FuncMap{
+	"minutes": func(d time.Duration) string {
+		s := int(d.Round(time.Second).Seconds())
+		return fmt.Sprintf("%d:%02d", s/60, s%60)
+	},
+	"inc":  func(i int) int { return i + 1 },
+	"join": func(s []string) string { return strings.Join(s, ", ") },
+}).ParseFS(templateFiles, "templates/*.html"))
+
+// Server is the web UI.
+type Server struct {
+	Config    *config.Config
+	Store     *store.Store
+	Box       *secret.Box
+	Providers map[string]provider.Provider
+	// Unix is true when the server listens on a Unix socket (the "unix" trusted source).
+	Unix    bool
+	Log     *slog.Logger
+	trusted []config.Trusted
+}
+
+type personKey struct{}
+
+// Handler returns the routes, behind the sign-in.
+func (s *Server) Handler() (http.Handler, error) {
+	for _, t := range s.Config.Auth.TrustedProxies {
+		parsed, err := config.ParseTrusted(t)
+		if err != nil {
+			return nil, err
+		}
+		s.trusted = append(s.trusted, parsed)
+	}
+	if s.Log == nil {
+		s.Log = slog.Default()
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.home)
+	mux.HandleFunc("GET /connect/{provider}", s.connect)
+	mux.HandleFunc("GET /connect/{provider}/callback", s.callback)
+	mux.HandleFunc("POST /connect/{provider}/remove", s.remove)
+	mux.HandleFunc("GET /playlists/{provider}/{id}", s.playlist)
+	mux.HandleFunc("GET /favourites/{provider}", s.favourites)
+	outer := http.NewServeMux()
+	outer.HandleFunc("GET /healthz", s.healthz)
+	outer.Handle("/", s.signedIn(mux))
+	return securityHeaders(outer), nil
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src https:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	if err := s.Store.Ping(r.Context()); err != nil {
+		http.Error(w, "database: "+err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	_, _ = w.Write([]byte("ok\n"))
+}
+
+// fromTrusted says whether the request came from a trusted reverse proxy.
+func (s *Server) fromTrusted(r *http.Request) bool {
+	if s.Unix {
+		for _, t := range s.trusted {
+			if t.Unix {
+				return true
+			}
+		}
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	for _, t := range s.trusted {
+		if t.Net != nil && ip != nil && t.Net.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// signedIn admits a request only from a trusted proxy that names a configured person.
+func (s *Server) signedIn(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.fromTrusted(r) {
+			http.Error(w, "not through the trusted reverse proxy", http.StatusForbidden)
+			return
+		}
+		person, ok := s.Config.Person(r.Header.Get(s.Config.Auth.Header))
+		if !ok {
+			http.Error(w, "you have no access to this service", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), personKey{}, person)))
+	})
+}
+
+func personOf(r *http.Request) config.Person { return r.Context().Value(personKey{}).(config.Person) }
+
+// sameOrigin refuses a form posted from another site (a request forged in the person's browser).
+func (s *Server) sameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		if ref, err := url.Parse(r.Header.Get("Referer")); err == nil && ref.Host != "" {
+			origin = ref.Scheme + "://" + ref.Host
+		}
+	}
+	return origin == s.Config.PublicURL
+}
+
+func (s *Server) redirectURL(name string) string {
+	return s.Config.PublicURL + "/connect/" + url.PathEscape(name) + "/callback"
+}
+
+func (s *Server) render(w http.ResponseWriter, name string, data any) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := templates.ExecuteTemplate(w, name, data); err != nil {
+		s.Log.Error("render", "template", name, "error", err)
+	}
+}
+
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, message string) {
+	w.WriteHeader(status)
+	s.render(w, "error.html", map[string]any{"Person": personOf(r).Name, "Message": message})
+}
+
+// conn opens the person's connection to a provider; ok is false when there is none.
+func (s *Server) conn(ctx context.Context, person, name string) (*provider.Conn, store.Connection, error) {
+	c, err := s.Store.GetConnection(ctx, person, name)
+	if err != nil {
+		return nil, c, err
+	}
+	purpose := name + "/" + person
+	plain, err := s.Box.Open(c.Sealed, purpose)
+	if err != nil {
+		return nil, c, err
+	}
+	var token provider.Token
+	if err := json.Unmarshal(plain, &token); err != nil {
+		return nil, c, err
+	}
+	return &provider.Conn{Token: token, Save: func(ctx context.Context, t provider.Token) error {
+		return s.saveToken(ctx, person, name, c.Account, t)
+	}}, c, nil
+}
+
+func (s *Server) saveToken(ctx context.Context, person, name, account string, t provider.Token) error {
+	plain, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	sealed, err := s.Box.Seal(plain, name+"/"+person)
+	if err != nil {
+		return err
+	}
+	return s.Store.SaveConnection(ctx, store.Connection{Person: person, Provider: name, Sealed: sealed, Account: account})
+}
+
+// signInLost marks the connection as needing a new sign-in when the provider refused it.
+func (s *Server) signInLost(ctx context.Context, person, name string, err error) {
+	if errors.Is(err, provider.ErrSignIn) {
+		if e := s.Store.SetStatus(ctx, person, name, store.StatusNeedsSignIn); e != nil {
+			s.Log.Error("status", "person", person, "provider", name, "error", e)
+		}
+	}
+}
+
+type providerView struct {
+	Name, Display string
+	Connected     bool
+	NeedsSignIn   bool
+	Account       string
+	Playlists     []provider.Playlist
+	Error         string
+}
+
+func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+	person := personOf(r)
+	names := make([]string, 0, len(s.Providers))
+	for name := range s.Providers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	views := make([]providerView, 0, len(names))
+	for _, name := range names {
+		p := s.Providers[name]
+		v := providerView{Name: name, Display: p.Display()}
+		conn, c, err := s.conn(r.Context(), person.Name, name)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+		case err != nil:
+			v.Error = "the stored sign-in cannot be read; connect again"
+		default:
+			v.Connected, v.Account, v.NeedsSignIn = true, c.Account, c.Status == store.StatusNeedsSignIn
+			if !v.NeedsSignIn {
+				v.Playlists, err = p.Playlists(r.Context(), conn)
+				if err != nil {
+					s.signInLost(r.Context(), person.Name, name, err)
+					v.NeedsSignIn = errors.Is(err, provider.ErrSignIn)
+					v.Error = "the playlists could not be read: " + err.Error()
+					s.Log.Warn("playlists", "person", person.Name, "provider", name, "error", err)
+				}
+			}
+		}
+		views = append(views, v)
+	}
+	s.render(w, "home.html", map[string]any{"Person": person.Name, "Providers": views})
+}
+
+func (s *Server) oauth(w http.ResponseWriter, r *http.Request) (provider.OAuth, bool) {
+	p, ok := s.Providers[r.PathValue("provider")].(provider.OAuth)
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "No such provider.")
+	}
+	return p, ok
+}
+
+func random(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b) // never fails (crypto/rand panics instead)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// connect starts a provider's sign-in: a state for the callback and a PKCE verifier, kept
+// sealed in the database for ten minutes.
+func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.oauth(w, r)
+	if !ok {
+		return
+	}
+	person := personOf(r)
+	state, verifier := random(24), random(48)
+	sealed, err := s.Box.Seal([]byte(verifier), "sign-in/"+state)
+	if err == nil {
+		err = s.Store.StartSignIn(r.Context(), store.SignIn{State: state, Person: person.Name, Provider: p.Name(), Sealed: sealed})
+	}
+	if err != nil {
+		s.Log.Error("sign-in", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "The sign-in could not be started.")
+		return
+	}
+	sum := sha256.Sum256([]byte(verifier))
+	http.Redirect(w, r, p.AuthURL(s.redirectURL(p.Name()), state, base64.RawURLEncoding.EncodeToString(sum[:])), http.StatusFound)
+}
+
+// callback finishes a sign-in the same person started, and stores the connection.
+func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.oauth(w, r)
+	if !ok {
+		return
+	}
+	person := personOf(r)
+	q := r.URL.Query()
+	in, err := s.Store.TakeSignIn(r.Context(), q.Get("state"))
+	if err != nil || in.Person != person.Name || in.Provider != p.Name() {
+		s.fail(w, r, http.StatusBadRequest, "This sign-in is unknown or too old. Start it again.")
+		return
+	}
+	if q.Get("error") != "" {
+		s.fail(w, r, http.StatusBadRequest, p.Display()+" did not sign you in ("+q.Get("error")+").")
+		return
+	}
+	verifier, err := s.Box.Open(in.Sealed, "sign-in/"+in.State)
+	if err != nil {
+		s.fail(w, r, http.StatusBadRequest, "This sign-in cannot be read. Start it again.")
+		return
+	}
+	token, err := p.Exchange(r.Context(), s.redirectURL(p.Name()), q.Get("code"), string(verifier))
+	if err != nil {
+		s.Log.Warn("sign-in exchange", "person", person.Name, "provider", p.Name(), "error", err)
+		s.fail(w, r, http.StatusBadGateway, p.Display()+" did not accept the sign-in. Start it again.")
+		return
+	}
+	conn := &provider.Conn{Token: token}
+	account, err := p.Account(r.Context(), conn)
+	if err != nil {
+		s.Log.Warn("account", "person", person.Name, "provider", p.Name(), "error", err)
+		s.fail(w, r, http.StatusBadGateway, p.Display()+" signed you in, but your account could not be read: "+err.Error())
+		return
+	}
+	if err := s.saveToken(r.Context(), person.Name, p.Name(), account, conn.Token); err != nil {
+		s.Log.Error("save connection", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "The connection could not be saved.")
+		return
+	}
+	s.Log.Info("connected", "person", person.Name, "provider", p.Name())
+	http.Redirect(w, r, s.Config.PublicURL+"/", http.StatusSeeOther)
+}
+
+func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
+	if !s.sameOrigin(r) {
+		s.fail(w, r, http.StatusForbidden, "This form was not sent from this site.")
+		return
+	}
+	person := personOf(r)
+	name := r.PathValue("provider")
+	if _, ok := s.Providers[name]; !ok {
+		s.fail(w, r, http.StatusNotFound, "No such provider.")
+		return
+	}
+	if err := s.Store.DeleteConnection(r.Context(), person.Name, name); err != nil {
+		s.fail(w, r, http.StatusInternalServerError, "The connection could not be removed.")
+		return
+	}
+	s.Log.Info("disconnected", "person", person.Name, "provider", name)
+	http.Redirect(w, r, s.Config.PublicURL+"/", http.StatusSeeOther)
+}
+
+// tracks shows a list of songs read by fetch from the person's connection.
+func (s *Server) tracks(w http.ResponseWriter, r *http.Request, title string, fetch func(provider.Provider, *provider.Conn) ([]provider.Track, error)) {
+	person := personOf(r)
+	name := r.PathValue("provider")
+	p, ok := s.Providers[name]
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "No such provider.")
+		return
+	}
+	conn, _, err := s.conn(r.Context(), person.Name, name)
+	if err != nil {
+		s.fail(w, r, http.StatusNotFound, "You are not connected to "+p.Display()+".")
+		return
+	}
+	list, err := fetch(p, conn)
+	if err != nil {
+		s.signInLost(r.Context(), person.Name, name, err)
+		s.fail(w, r, http.StatusBadGateway, "The songs could not be read: "+err.Error())
+		return
+	}
+	available := 0
+	for _, t := range list {
+		if t.Unavailable == "" {
+			available++
+		}
+	}
+	s.render(w, "tracks.html", map[string]any{
+		"Person": person.Name, "Provider": p.Display(), "Title": title, "Tracks": list, "Available": available,
+	})
+}
+
+func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	s.tracks(w, r, "Playlist", func(p provider.Provider, c *provider.Conn) ([]provider.Track, error) {
+		return p.Items(r.Context(), c, id)
+	})
+}
+
+func (s *Server) favourites(w http.ResponseWriter, r *http.Request) {
+	s.tracks(w, r, "Favourites", func(p provider.Provider, c *provider.Conn) ([]provider.Track, error) {
+		return p.Favourites(r.Context(), c)
+	})
+}

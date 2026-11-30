@@ -1,0 +1,14 @@
+{{template "head" .Title}}{{template "top" .Person}}
+<h2>{{.Title}} <small class="muted">{{.Provider}}</small></h2>
+<p>{{.Available}} of {{len .Tracks}} rows are songs spool can look for.</p>
+<table>
+  <tr><th>#</th><th>Title</th><th>Artists</th><th>Album</th><th>Length</th></tr>
+  {{range $i, $t := .Tracks}}
+  <tr>
+    <td class="muted">{{inc $i}}</td>
+    <td>{{$t.Title}}{{if $t.Unavailable}}<br><small class="warn">{{$t.Unavailable}}</small>{{end}}</td>
+    <td>{{join $t.Artists}}</td><td>{{$t.Album}}</td><td>{{minutes $t.Duration}}</td>
+  </tr>
+  {{end}}
+</table>
+{{template "foot"}}

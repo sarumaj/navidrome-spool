@@ -5,7 +5,20 @@ For each person of a household it reads their playlists and favourites from thei
 service, finds each song on YouTube (or another source), downloads and tags it into their
 library, and mirrors the playlists and favourites in their Navidrome account.
 
-**Status:** design. Nothing works yet; [docs/design.md](docs/design.md) is the plan.
+**Status:** milestone 1 of the [design](docs/design.md). People connect their Spotify account
+and see their playlists and Liked Songs; nothing is downloaded yet.
+
+## Trying it
+
+1. Create an app at [developer.spotify.com](https://developer.spotify.com/dashboard) with the
+   redirect address `https://<your address>/connect/spotify/callback`, and add each person's
+   Spotify account under *User Management* (development mode: up to five, and the app's owner
+   needs Premium).
+2. Put navidrome-spool behind a reverse proxy that signs people in and names them in a header
+   (Authelia, oauth2-proxy), and write [examples/spool.yml](examples/spool.yml) to fit.
+3. `SPOOL_SECRET=<32 or more random characters> navidrome-spool serve -config spool.yml`
+
+The secret encrypts the stored sign-ins; keep it, or everyone connects again.
 
 ## Planned
 
