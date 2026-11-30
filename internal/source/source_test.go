@@ -5,6 +5,8 @@ package source
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,4 +112,28 @@ func TestQueries(t *testing.T) {
 
 func cand(id string) match.Candidate {
 	return match.Candidate{ID: id, URL: "https://www.youtube.com/watch?v=" + id}
+}
+
+func TestJioSaavn(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("__call") != "autocomplete.get" || r.URL.Query().Get("query") != "Tum Hi Ho Arijit Singh" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"songs": {"data": [
+			{"id": "a1", "title": "Tum Hi Ho (From &quot;Aashiqui 2&quot;)", "album": "Aashiqui 2", "url": "https://www.jiosaavn.com/song/tum-hi-ho/x", "type": "song",
+			 "more_info": {"primary_artists": "Mithoon, Arijit Singh", "singers": "Arijit Singh"}},
+			{"id": "a2", "title": "Elsewhere", "url": "https://evil.example.org/x", "type": "song"}]}}`))
+	}))
+	defer srv.Close()
+	j := NewJioSaavn(srv.Client())
+	j.APIURL = srv.URL
+	y := &YtDlp{JioSaavn: j}
+	cands, err := y.Search(context.Background(), "jiosaavn", "Tum Hi Ho Arijit Singh", 5)
+	if err != nil || len(cands) != 1 || cands[0].Title != `Tum Hi Ho (From "Aashiqui 2")` || cands[0].Artists[1] != "Arijit Singh" || cands[0].Source != "jiosaavn" {
+		t.Fatalf("%+v %v", cands, err)
+	}
+	if cands, err := (&YtDlp{}).Search(context.Background(), "jiosaavn", "x", 5); err != nil || cands != nil {
+		t.Errorf("off: %+v %v", cands, err)
+	}
 }

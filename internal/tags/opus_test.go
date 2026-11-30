@@ -4,6 +4,7 @@ package tags
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"os"
@@ -116,5 +117,25 @@ func TestNotOpus(t *testing.T) {
 	}
 	if err := Write(path, Comments{}); err == nil {
 		t.Error("wrote a file that is not Ogg")
+	}
+}
+
+func TestLoudness(t *testing.T) {
+	out := "[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -10.5 LUFS\n    Threshold: -20.6 LUFS\n\n" +
+		"  Loudness range:\n    LRA:         3.1 LU\n\n  True peak:\n    Peak:        -0.4 dBFS\n"
+	l, err := parseLoudness(out)
+	if err != nil || l.Integrated != -10.5 || l.Peak != -0.4 {
+		t.Fatalf("%+v %v", l, err)
+	}
+	c := Comments{}
+	c.SetReplayGain(l)
+	if c.Get("REPLAYGAIN_TRACK_GAIN") != "-7.50 dB" || c.Get("R128_TRACK_GAIN") != "-3200" || !strings.HasPrefix(c.Get("REPLAYGAIN_TRACK_PEAK"), "0.95") {
+		t.Errorf("%v", c)
+	}
+	if ffmpeg, err := exec.LookPath("ffmpeg"); err == nil {
+		l, err := Measure(context.Background(), ffmpeg, "testdata/sine.opus")
+		if err != nil || l.Integrated > -1 || l.Integrated < -40 {
+			t.Errorf("measured %+v %v", l, err)
+		}
 	}
 }

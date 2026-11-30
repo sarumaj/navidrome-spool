@@ -99,7 +99,7 @@ func pickable(address string) bool {
 		return false
 	}
 	switch strings.ToLower(u.Host) {
-	case "www.youtube.com", "youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be":
+	case "www.youtube.com", "youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.jiosaavn.com", "jiosaavn.com":
 		return true
 	}
 	return false

@@ -231,7 +231,9 @@ who still has an app id can configure it, and OAuth is used.
 A playlist from a file the person uploads: Exportify's CSV (with ISRC and Spotify ids, the way
 to bring in playlists Spotify no longer lets an app read), JSPF, XSPF and M3U, at most 8 MB and
 20,000 songs. A file can be marked as favourites. Uploading a file of the same name again
-replaces the playlist; an upload is picked at once. A watched folder is not built.
+replaces the playlist; an upload is picked at once. A watched folder (`providers.files.watch`)
+is read at every sync: `<watch>/<name>/<playlist>.<ext>` becomes that person's playlist (a file
+named `Favourites` their favourites), and a file removed there takes its playlist with it.
 
 ### Not planned {#not-planned}
 
@@ -258,8 +260,9 @@ A source finds candidates for a track and downloads one. Sources, in order:
    "Topic" uploads are the album audio, the best match for album tracks.
 2. **YouTube** (`ytsearchN:`), as TrackKeep: query 1 is the title, up to three artists and the
    album; query 2 the title, two artists and "official audio".
-3. **JioSaavn** (its autocomplete API, then yt-dlp's extractor), as TrackKeep. Not built yet:
-   YouTube Music and YouTube find most songs.
+3. **JioSaavn** (its web player's autocomplete, then yt-dlp's extractor), as TrackKeep: strong
+   for Indian film music. Off unless named in `sources`; its answer has no lengths, so they
+   score neutral.
 
 Sources are an interface (`Search(track) []Candidate`, `Download(candidate, dir)
 path`), so another (Bandcamp) is one file, each on or off in the configuration.
@@ -339,8 +342,10 @@ which Navidrome takes first.
 duration) as an `.lrc` file next to the song, which Navidrome serves to the apps; plain lyrics
 when there are no synced ones.
 
-**Loudness** (`replaygain`, off at first): ReplayGain track and album gain with ffmpeg's
-`ebur128` filter once an album's songs are all there. Its cost decides whether it stays off.
+**Loudness** (`replaygain.enabled`, off by default): each song's loudness measured with ffmpeg's
+`ebur128` filter, tagged as ReplayGain 2.0's track gain and peak (reference -18 LUFS, which
+Navidrome and most players read) and as Opus's `R128_TRACK_GAIN` (relative to -23 LUFS). No
+album gain: an album's songs come one by one, from several lists, and may never all be there.
 
 ## Library layout
 
@@ -363,8 +368,9 @@ The template is configurable. A song without an album (a single from YouTube) go
 **A song several people want** is downloaded once. By default it is filed in the library of the
 first person who wanted it; the others' playlists and stars point to the same song, which works
 when every person may see every library (Navidrome's per-user library access). With
-`library.shared: false`, each person would get a copy (not built yet; the configuration refuses
-it).
+`library.shared: false`, each person gets their own copy in their library (a hard link where
+the libraries share a file system, else a copy, with the cover and lyrics), for people who see
+only their own library in Navidrome; each person's playlists and stars point to their copy.
 
 **Removals:** a song that leaves a playlist leaves the Navidrome playlist. Its file stays unless
 no playlist or favourite of anyone wants it any more and `library.prune` is on (off by default).
@@ -438,8 +444,10 @@ Server-rendered pages (Go's `html/template`), a little progressive JavaScript, n
 - **Review:** the songs below the threshold with their candidates; pick, paste a URL, skip.
 - **Queue and history:** what is downloading and waiting; per song the attempts and errors;
   retry, skip. An admin sees everyone's.
-- **Snapshots:** each sync records a playlist's track list when it changed; the UI shows the
-  difference and exports JSON. Restoring is the mirror mode run with an older snapshot.
+- **History:** each sync records a list as read when its songs or their order changed (the last
+  30); the UI shows what was added and removed each time and exports a version as JSON.
+  *Restore* makes a version a playlist of its own (an upload named after it and its date),
+  which no sync changes: restoring into the list itself would last only until the next sync.
 
 ## Taking over a TrackKeep library
 
@@ -569,7 +577,8 @@ ytdlp: { path: /usr/local/bin/yt-dlp, js_runtime: deno }
 - **`deno` or `node`** for yt-dlp's challenges: whichever is smaller at peak (milestone 2).
 - **TIDAL's registration:** open to anyone today (its portal could not be read without a
   browser); confirmed when building it.
-- **ReplayGain:** worth its CPU on a small host, or left to the players.
+- **ReplayGain:** built, off by default; whether it is worth its CPU on a small host is the
+  operator's to try.
 
 ## TrackKeep reference
 

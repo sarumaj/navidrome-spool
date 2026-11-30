@@ -22,7 +22,9 @@ providers:
   lastfm: {}
   # Public profiles: each person gives their profile's link.
   deezer: {}
-  # Uploaded playlist files need no settings: every person has them.
+  # Uploaded playlist files need no settings: every person has them. A watched folder besides:
+  # <watch>/<name>/<playlist>.csv|.jspf|.xspf|.m3u, read at every sync.
+  files: { watch: /var/lib/navidrome-spool/import }
 # Navidrome as spool reaches it (http(s)://, or unix:/path of its socket); each person signs in
 # with their own account.
 navidrome: { url: http://navidrome:4533 }
@@ -38,12 +40,15 @@ proxy:
   # Every outside request goes through this HTTP proxy, unless named apart ("direct": none).
   default: http://192.0.2.10:3128
   providers: direct
+# jiosaavn too, for Indian film music.
 sources: [youtube_music, youtube]
 match: { auto: 68 }
 audio: { bitrate: 192 }
 queue: { pause: 10s, chunk: 3, chunk_pause: 2m, max_attempts: 5 }
 sync: { interval: 6h }
 lyrics: { enabled: true }
+# Each song's loudness measured with ffmpeg and tagged (ReplayGain track gain); off by default.
+replaygain: { enabled: false }
 musicbrainz: { contact: admin@example.org }
 ytdlp: { path: /usr/local/bin/yt-dlp, js_runtime: deno }
 # Prometheus's /metrics on an address of its own (it names the people).

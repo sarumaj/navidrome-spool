@@ -96,6 +96,28 @@ var migrations = []string{
 		created INTEGER NOT NULL,
 		UNIQUE (person, name)
 	);`,
+	// The lists' history, each person's own copy of a song (library.shared: false), and the
+	// uploads that come from the watched folder.
+	`CREATE TABLE snapshots (
+		id INTEGER PRIMARY KEY,
+		person TEXT NOT NULL,
+		provider TEXT NOT NULL,
+		list TEXT NOT NULL,
+		name TEXT NOT NULL,
+		version TEXT NOT NULL,
+		digest TEXT NOT NULL,
+		tracks TEXT NOT NULL,
+		taken INTEGER NOT NULL
+	);
+	CREATE INDEX snapshots_list ON snapshots (person, provider, list, taken);
+	CREATE TABLE copies (
+		song INTEGER NOT NULL REFERENCES songs (id) ON DELETE CASCADE,
+		person TEXT NOT NULL,
+		path TEXT NOT NULL,
+		nd_id TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (song, person)
+	);
+	ALTER TABLE uploads ADD COLUMN watched INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // ErrNotFound is returned when there is no such row.

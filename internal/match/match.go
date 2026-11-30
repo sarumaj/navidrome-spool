@@ -16,7 +16,7 @@ import (
 
 // Candidate is a source's search result.
 type Candidate struct {
-	Source   string // "youtube_music", "youtube"
+	Source   string // "youtube_music", "youtube", "jiosaavn"
 	ID       string
 	URL      string
 	Title    string
@@ -198,7 +198,7 @@ func Score(t provider.Track, c Candidate) float64 {
 // album audio ("Artist - Topic"), VEVO, or an official artist channel.
 func official(c Candidate) bool {
 	ch := strings.ToLower(c.Channel)
-	return strings.HasSuffix(ch, " - topic") || strings.Contains(ch, "vevo") || c.Source == "youtube_music"
+	return strings.HasSuffix(ch, " - topic") || strings.Contains(ch, "vevo") || c.Source == "youtube_music" || c.Source == "jiosaavn"
 }
 
 func releaseDate(s string) (time.Time, bool) {

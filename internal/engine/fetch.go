@@ -145,6 +145,9 @@ func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 		log.Error("save", "error", err)
 	}
 	log.Info("fetched", "path", path, "source", used.Source, "score", int(used.Score))
+	if err := e.ensureCopies(ctx, song); err != nil {
+		log.Warn("copies", "error", err)
+	}
 	e.markWanters(ctx, song.ID)
 	return true
 }
@@ -250,6 +253,13 @@ func (e *Engine) finish(ctx context.Context, song store.Song, owner config.Perso
 	}
 	if cover != nil {
 		c.Set("METADATA_BLOCK_PICTURE", tags.Picture(coverType, cover, 0, 0))
+	}
+	if e.Config.ReplayGain.Enabled {
+		if l, err := tags.Measure(ctx, e.Config.ReplayGain.FFmpeg, file); err != nil {
+			e.log().Info("replaygain", "song", song.ID, "error", err)
+		} else {
+			c.SetReplayGain(l)
+		}
 	}
 	if err := tags.Write(file, c); err != nil {
 		return "", err
@@ -364,8 +374,17 @@ func (e *Engine) Adopt(ctx context.Context, person config.Person) error {
 		}
 		for providerName, id := range ids {
 			t.ID = id
-			if _, err := e.Store.AddKnown(ctx, providerName, t, person.Name, rel); err != nil {
+			song, err := e.Store.AddKnown(ctx, providerName, t, person.Name, rel)
+			if err != nil {
 				return err
+			}
+			// Without shared libraries, a song another person's library holds is this one's copy.
+			if !e.Config.Shared() {
+				if s, err := e.Store.Song(ctx, song); err == nil && s.Owner != person.Name {
+					if err := e.Store.SaveCopy(ctx, store.Copy{Song: song, Person: person.Name, Path: rel}); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		found++

@@ -274,6 +274,9 @@ func (e *Engine) reconciler(ctx context.Context) {
 // SyncPerson reads the person's picked lists from each of their providers, records what they
 // want, and brings Navidrome up to date with what is there.
 func (e *Engine) SyncPerson(ctx context.Context, person config.Person) error {
+	if err := e.ScanWatched(ctx, person); err != nil {
+		e.log().Warn("watched folder", "person", person.Name, "error", err)
+	}
 	picks, err := e.Store.Picks(ctx, person.Name)
 	if err != nil {
 		return err
@@ -290,6 +293,9 @@ func (e *Engine) SyncPerson(ctx context.Context, person config.Person) error {
 		}
 	}
 	e.Wake()
+	if err := e.copyWanted(ctx, person); err != nil {
+		firstErr = errors.Join(firstErr, err)
+	}
 	if _, err := e.Reconcile(ctx, person); err != nil {
 		firstErr = errors.Join(firstErr, err)
 		e.markDirty(person.Name)
@@ -370,6 +376,10 @@ func (e *Engine) syncProvider(ctx context.Context, person config.Person, name st
 			}
 		}
 		if err := e.Store.SetWants(ctx, person.Name, name, pick.List, ids); err != nil {
+			return err
+		}
+		if _, err := e.Store.RecordSnapshot(ctx, store.Snapshot{Person: person.Name, Provider: name, List: pick.List,
+			Name: pick.Name, Version: pick.Version, Tracks: tracks}); err != nil {
 			return err
 		}
 		pick.LastError, pick.Synced = "", e.now()

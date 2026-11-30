@@ -152,8 +152,12 @@ func newEngine(c *config.Config, db *store.Store, box *secret.Box, ps map[string
 	}
 	e := engine.New()
 	e.Config, e.Store, e.Box, e.Providers, e.Log = c, db, box, ps, log
+	sourceClient, err := provider.Client(c.Proxy.ForSources())
+	if err != nil {
+		return nil, err
+	}
 	e.Source = &source.YtDlp{Path: c.YtDlp.Path, JSRuntime: c.YtDlp.JSRuntime, Proxy: c.Proxy.ForSources(),
-		SearchTimeout: 30 * time.Second, DownloadTimeout: 10 * time.Minute}
+		SearchTimeout: 30 * time.Second, DownloadTimeout: 10 * time.Minute, JioSaavn: source.NewJioSaavn(sourceClient)}
 	e.Meta = metadata.New(metaClient, version, c.MusicBrainz.Contact, c.LyricsOn())
 	e.Navidrome = func(p config.Person) (engine.Navidrome, error) {
 		password, err := p.NavidromePassword()
