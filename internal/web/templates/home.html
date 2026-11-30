@@ -11,16 +11,39 @@
   </div>
 </div>
 
-{{if not .ProxyUp}}<div class="notice warn" role="alert"><div><strong>The home connection does not answer.</strong>
-  <p>Downloads wait until it is back; nothing is lost meanwhile.</p></div></div>{{end}}
+{{if not .Agreed}}
+<section class="panel agreement" aria-labelledby="h-agree">
+  <h2 id="h-agree">Before you start</h2>
+  <p>spool does not copy music from your streaming service. It looks for each song in public sources such as
+    YouTube, downloads it and keeps it for you. Please confirm:</p>
+  <form method="post" action="/agree" class="agree-form">
+    <label class="check"><input type="checkbox" name="rights" required> I may keep copies of the songs of the lists I keep here,
+      for my own private listening: I own them, or the law where I live allows private copies.</label>
+    <label class="check"><input type="checkbox" name="sources" required> I understand that the songs come from public sources, may now
+      and then be another recording, and that I am responsible for what I keep.</label>
+    <button>Confirm</button>
+  </form>
+</section>
+{{end}}
+
+<div class="notice warn" role="alert" data-live-proxy {{if .ProxyUp}}hidden{{end}}><div><strong>The home connection does not answer.</strong>
+  <p>Downloads wait until it is back; nothing is lost meanwhile.</p></div></div>
 
 <section class="stats" aria-label="Your songs">
-  <a class="stat ok" href="/queue#recent"><span class="value">{{.Stats.Done}}</span><span class="label">in Navidrome</span></a>
-  <a class="stat" href="/queue#line"><span class="value">{{.Stats.InLine}}</span><span class="label">in line{{if .Stats.InLine}}, done in {{.ETA}}{{end}}</span></a>
-  <a class="stat" href="/queue#later"><span class="value">{{.Stats.Later}}</span><span class="label">to try again later</span></a>
-  <a class="stat warn" href="/queue#review"><span class="value">{{.Stats.Review}}</span><span class="label">need your choice</span></a>
-  <a class="stat danger" href="/queue#failed"><span class="value">{{.Stats.Failed}}</span><span class="label">failed</span></a>
+  <a class="stat ok" href="/queue#recent"><span class="value" data-s="done">{{.Stats.Done}}</span><span class="label">in Navidrome</span></a>
+  <a class="stat" href="/queue#line"><span class="value" data-s="inline">{{.Stats.InLine}}</span><span class="label">in line<span data-s="eta-wrap" {{if not .Stats.InLine}}hidden{{end}}>, done in <span data-s="eta">{{.ETA}}</span></span></span></a>
+  <a class="stat" href="/queue#later"><span class="value" data-s="later">{{.Stats.Later}}</span><span class="label">to try again later</span></a>
+  <a class="stat warn" href="/queue#review"><span class="value" data-s="review">{{.Stats.Review}}</span><span class="label">need your choice</span></a>
+  <a class="stat danger" href="/queue#failed"><span class="value" data-s="failed">{{.Stats.Failed}}</span><span class="label">failed</span></a>
 </section>
+
+{{if .Overall.Wanted}}
+<section class="panel overall" aria-labelledby="h-overall">
+  <div class="panel-head"><h2 id="h-overall">All your kept songs</h2>
+    <span class="muted"><span data-o="done">{{.Overall.Done}}</span> of <span data-o="wanted">{{.Overall.Wanted}}</span> in Navidrome</span></div>
+  {{template "bar" .Overall}}
+</section>
+{{end}}
 
 {{template "fetching" .Fetching}}
 
@@ -52,7 +75,7 @@
         <span class="muted small">Exportify's CSV (exportify.app: also Spotify playlists you only follow), JSPF, XSPF or M3U.</span></label>
       <label class="field">Name <input name="name" placeholder="the file's, if empty"></label>
       <label class="switch"><input type="checkbox" name="favourites"> Its songs are favourites</label>
-      <button>Upload</button>
+      <button {{if not $.Agreed}}disabled{{end}}>Upload</button>
     </form>
   </details>
   {{range .Uploads}}<form id="remove-{{.ID}}" method="post" action="/files/{{.ID}}/delete" hidden></form>{{end}}
@@ -76,22 +99,15 @@
         {{if .Readable}}
         <div class="row">
           {{if .Remove}}<button form="remove-{{.Remove}}" class="danger small" data-confirm="Remove the file {{.Name}}? Its songs stay in Navidrome.">Remove</button>{{end}}
-          <label class="switch"><input type="checkbox" name="list" value="{{.ID}}" {{if .Kept}}checked{{end}}> Keep<span class="visually-hidden"> {{.Name}}</span></label>
+          <label class="switch"><input type="checkbox" name="list" value="{{.ID}}" {{if .Kept}}checked{{end}} {{if not $.Agreed}}disabled{{end}}> Keep<span class="visually-hidden"> {{.Name}}</span></label>
           {{if .Kept}}<span class="small muted">{{if .LastError}}<span class="badge danger">{{.LastError}}</span>{{else if not .Synced.IsZero}}read {{ago .Synced}} · <a href="{{.History}}">history</a>{{else}}reading soon{{end}}</span>{{end}}
         </div>
-        {{if and .Kept .Wanted}}
-        <div class="progress">
-          <div class="bar" role="img" aria-label="{{.Done}} of {{.Wanted}} songs in Navidrome">
-            <span class="done w{{pct .Done .Wanted}}"></span><span class="waiting w{{pct .Waiting .Wanted}}"></span><span class="review w{{pct .Review .Wanted}}"></span><span class="failed w{{pct .Failed .Wanted}}"></span>
-          </div>
-          <div class="legend"><span class="done">{{.Done}} in Navidrome</span>{{if .Waiting}}<span class="waiting">{{.Waiting}} to fetch</span>{{end}}{{if .Review}}<span class="review">{{.Review}} to choose</span>{{end}}{{if .Failed}}<span class="failed">{{.Failed}} failed</span>{{end}}</div>
-        </div>
-        {{end}}
+        {{if .Kept}}<div class="progress" data-list="{{$name}}/{{.ID}}" {{if not .Wanted}}hidden{{end}}>{{template "bar" .}}</div>{{end}}
         {{else}}<p class="why">{{.Why}}</p>{{end}}
       </article>
     {{end}}
     </div>
-    <div class="savebar auto"><span class="saving-note" aria-live="polite"></span><button>Save</button></div>
+    <div class="savebar auto"><span class="saving-note" aria-live="polite"></span><button {{if not $.Agreed}}disabled{{end}}>Save</button></div>
   </form>
   {{end}}
 </section>

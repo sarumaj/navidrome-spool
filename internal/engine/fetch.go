@@ -78,6 +78,13 @@ func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 		return false
 	}
 	log := e.log().With("song", song.ID, "title", song.Track.Title)
+	if agreed, err := e.Store.Agreed(ctx, owner.Name); err != nil || !agreed {
+		// Nothing is fetched before the person confirmed they may keep it (the library page asks).
+		song.NextTry = e.now().Add(time.Hour)
+		song.LastError = "waiting for " + owner.Name + "'s confirmation on the library page"
+		_ = e.Store.UpdateSong(ctx, song)
+		return false
+	}
 	e.setCurrent(&song, "searching")
 	// What the provider left out (an album, a length, an ISRC), from MusicBrainz, before the
 	// search: it scores better and files better.
@@ -122,7 +129,7 @@ func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 		if i >= 3 || c.Score < e.Config.Match.Auto {
 			break
 		}
-		file, err = e.Source.Download(ctx, c, dir, e.Config.Audio.Bitrate)
+		file, err = e.Source.Download(ctx, c, dir, e.Config.Audio.Bitrate, e.setPercent)
 		if e.proxyDown(ctx, err) {
 			return false
 		}

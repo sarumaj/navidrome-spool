@@ -5,6 +5,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -66,6 +67,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_ = db.Agree(context.Background(), "anna")
 	return &env{t: t, fake: fake, handler: h, store: db, server: s}
 }
 
@@ -347,5 +349,55 @@ func TestHistoryExportAndRestore(t *testing.T) {
 	ups, _ := e.store.Uploads(ctx, "anna", true)
 	if len(ups) != 1 || !strings.HasPrefix(ups[0].Name, "Road trip (") || ups[0].Tracks[0].ID != "t1" {
 		t.Fatalf("%+v", ups)
+	}
+}
+
+func TestAgreementAndStatus(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	// Ben has not confirmed: he is asked to, and may not keep anything yet.
+	body := e.do("GET", "/", "ben", nil).Body.String()
+	if !strings.Contains(body, `action="/agree"`) {
+		t.Fatal("ben is not asked to confirm")
+	}
+	if rec := e.post("/picks/spotify", "ben", url.Values{"list": {store.Favourites}}); rec.Code != http.StatusForbidden {
+		t.Errorf("ben kept a list before confirming: %d", rec.Code)
+	}
+	if rec := e.post("/agree", "ben", url.Values{"rights": {"on"}}); rec.Code != http.StatusBadRequest {
+		t.Errorf("one box was enough: %d", rec.Code)
+	}
+	if rec := e.post("/agree", "ben", url.Values{"rights": {"on"}, "sources": {"on"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("agree: %d %s", rec.Code, rec.Body)
+	}
+	if ok, _ := e.store.Agreed(ctx, "ben"); !ok {
+		t.Error("not recorded")
+	}
+	if strings.Contains(e.do("GET", "/", "ben", nil).Body.String(), `action="/agree"`) {
+		t.Error("asked again")
+	}
+	rec := e.do("GET", "/status.json", "anna", nil)
+	var st map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil || st["stats"] == nil || st["queueKey"] == nil || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%s %v", rec.Body, err)
+	}
+	if !strings.Contains(rec.Header().Get("Content-Type"), "json") {
+		t.Error(rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestOthersSongsAreNotShownAsFetching(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	id, _ := e.store.Resolve(ctx, "spotify", provider.Track{ID: "t1", Title: "Anna's secret song"})
+	_ = e.store.SetPicks(ctx, "anna", "spotify", map[string]string{"own": "Mine"})
+	_ = e.store.SetWants(ctx, "anna", "spotify", "own", []int64{id})
+	song, _ := e.store.Song(ctx, id)
+	e.server.Engine.SetFetchingForTest(&song)
+	if !strings.Contains(e.do("GET", "/status.json", "anna", nil).Body.String(), "secret song") {
+		t.Error("anna does not see her own song")
+	}
+	if strings.Contains(e.do("GET", "/status.json", "ben", nil).Body.String(), "secret song") ||
+		strings.Contains(e.do("GET", "/", "ben", nil).Body.String(), "secret song") {
+		t.Error("ben sees anna's song")
 	}
 }
