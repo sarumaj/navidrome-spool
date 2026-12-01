@@ -71,11 +71,11 @@
   <details {{if not .Uploads}}open{{end}}>
     <summary>Upload a playlist file</summary>
     <form method="post" action="/files" enctype="multipart/form-data" class="form-row spaced">
-      <label class="field">File <input type="file" name="file" accept=".csv,.jspf,.json,.xspf,.xml,.m3u,.m3u8" required>
-        <span class="muted small">Exportify's CSV (exportify.app: also Spotify playlists you only follow), JSPF, XSPF or M3U.</span></label>
+      <label class="field">File <input type="file" name="file" accept=".csv,.jspf,.json,.xspf,.xml,.m3u,.m3u8" required aria-describedby="file-hint"></label>
       <label class="field">Name <input name="name" placeholder="the file's, if empty"></label>
       <label class="switch"><input type="checkbox" name="favourites"> Its songs are favourites</label>
       <button {{if not $.Agreed}}disabled{{end}}>Upload</button>
+      <p id="file-hint" class="hint muted small">Exportify's CSV (exportify.app: also Spotify playlists you only follow), JSPF, XSPF or M3U.</p>
     </form>
   </details>
   {{range .Uploads}}<form id="remove-{{.ID}}" method="post" action="/files/{{.ID}}/delete" hidden></form>{{end}}

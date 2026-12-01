@@ -4,7 +4,7 @@
   {{with .Error}}<div class="notice danger" role="alert"><p>{{.}}</p></div>{{end}}
   <form method="post" action="/connect/{{.Provider}}" class="form-row">
     {{range .Fields}}{{$f := .}}
-    <label class="field">{{.Label}}{{if .Optional}} <span class="muted">(optional)</span>{{end}}
+    <label class="field"><span>{{.Label}}{{if .Optional}} <span class="muted">(optional)</span>{{end}}</span>
       <input name="{{.Name}}" {{if .Secret}}type="password" autocomplete="off"{{else}}type="text" autocomplete="off"{{end}} {{if not .Optional}}required{{end}} {{if .Help}}aria-describedby="help-{{.Name}}"{{end}}>
       {{with .Help}}<span class="muted small" id="help-{{$f.Name}}">{{.}}</span>{{end}}
     </label>
