@@ -6,6 +6,16 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.3.1 - 2026-12-01
+
+### Fixed
+
+- stars follow what Navidrome shows; favourites get a playlist of their own
+
+### Dependencies
+
+- update docker.io/library/golang:1.27.4-trixie docker digest to 0265811
+
 ## 0.3.0 - 2026-12-01
 
 ### Added
