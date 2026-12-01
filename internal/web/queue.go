@@ -57,6 +57,20 @@ func (s *Server) setPicks(w http.ResponseWriter, r *http.Request) {
 			picked[id] = n
 		}
 	}
+	// The files' favourites have no switch: they are kept while a favourites file is there.
+	if kindOf(p) == "builtin" {
+		delete(picked, store.Favourites)
+		ups, err := s.Store.Uploads(r.Context(), person.Name, false)
+		if err != nil {
+			s.fail(w, r, http.StatusInternalServerError, "Your uploads could not be read.")
+			return
+		}
+		for _, u := range ups {
+			if u.Favourites {
+				picked[store.Favourites] = "Favourites"
+			}
+		}
+	}
 	if err := s.Store.SetPicks(r.Context(), person.Name, name, picked); err != nil {
 		s.fail(w, r, http.StatusInternalServerError, "The picks could not be saved.")
 		return

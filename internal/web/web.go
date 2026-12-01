@@ -429,7 +429,11 @@ func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) favourites(w http.ResponseWriter, r *http.Request) {
-	s.tracks(w, r, "Favourites", func(p provider.Provider, c *provider.Conn) ([]provider.Track, error) {
+	title := "Favourites"
+	if p, ok := s.Providers[r.PathValue("provider")]; ok {
+		title = p.Display() + " favourites"
+	}
+	s.tracks(w, r, title, func(p provider.Provider, c *provider.Conn) ([]provider.Track, error) {
 		return p.Favourites(r.Context(), c)
 	})
 }

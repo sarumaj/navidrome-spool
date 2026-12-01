@@ -139,6 +139,8 @@ people: [{ name: anna, library: /tmp/anna, admin: true }, { name: ben, library: 
 		_ = db.UpdateSong(ctx, song)
 	}
 	_, _ = db.SaveUpload(ctx, store.Upload{Person: "anna", Name: "Old mix", Tracks: []provider.Track{{ID: "x", Title: "Example"}}})
+	_, _ = db.SaveUpload(ctx, store.Upload{Person: "anna", Name: "Liked songs (export)", Favourites: true, Tracks: []provider.Track{{ID: "y", Title: "Example"}}})
+	_ = db.AddPick(ctx, "anna", "files", store.Favourites, "Favourites")
 	_, _ = db.RecordSnapshot(ctx, store.Snapshot{Person: "anna", Provider: "spotify", List: "road", Name: "Road trip", Tracks: []provider.Track{{ID: "t9", Title: "Old Song"}, {ID: "t1", Title: "Golden Hour"}}})
 	_ = eng.SyncPerson(ctx, anna)
 	eng.Source = slowFinder{}
