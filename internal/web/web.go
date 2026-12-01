@@ -126,6 +126,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /status.json", s.status)
 	mux.HandleFunc("GET /queue", s.queue)
 	mux.HandleFunc("POST /songs/{id}/{action}", s.songAction)
+	mux.HandleFunc("GET /duplicates", s.duplicates)
+	mux.HandleFunc("POST /duplicates/merge", s.mergeDuplicates)
 	outer := http.NewServeMux()
 	outer.HandleFunc("GET /healthz", s.healthz)
 	outer.Handle("GET /static/", http.FileServerFS(static))
@@ -219,7 +221,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request, status int, name, 
 	if data == nil {
 		data = map[string]any{}
 	}
-	data["Title"], data["Nav"], data["Person"] = title, nav, person.Name
+	data["Title"], data["Nav"], data["Person"], data["IsAdmin"] = title, nav, person.Name, person.Admin
 	st := s.stats(r, person.Name)
 	data["ReviewCount"] = st.Review
 	data["QueueKey"] = st.key()
@@ -246,6 +248,7 @@ var flashes = map[string]string{
 	"retry":      "spool searches for the song again.",
 	"restored":   "Restored as a playlist of its own.",
 	"agreed":     "Thank you. You can now choose what to keep.",
+	"merged":     "Merged: the lists now hold the song kept, and the others' files are in spool's trash.",
 }
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, message string) {

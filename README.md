@@ -35,6 +35,9 @@ in step. Songs no upload fits well enough wait on the *Queue* page for the perso
 - Tags from the streaming service and MusicBrainz, cover art, artist pictures, synced lyrics.
 - Every outside request through an HTTP proxy if you want one.
 - Each list's history (what was added and removed), exportable, and restorable as a playlist.
+- Duplicates among spool's songs (the same recording, or the same title, artist and length),
+  for an admin to merge: the newest file is kept, the lists and stars move to it, and the
+  others' files go to `<data_dir>/trash/`, not deleted.
 - Songs filed once for everyone, or a copy in each person's library (`library.shared: false`).
 - A watched folder for playlist files an admin puts there.
 - One static Go binary; yt-dlp and ffmpeg do the downloading and encoding.
