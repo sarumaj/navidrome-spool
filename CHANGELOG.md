@@ -6,6 +6,12 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-01
+
+### Added
+
+- duplicates among spool's songs, for an admin to merge
+
 ## 0.3.1 - 2026-12-01
 
 ### Fixed
