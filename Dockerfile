@@ -2,7 +2,7 @@
 # YouTube's JavaScript challenges and ffmpeg for yt-dlp's audio extraction. Every download is
 # pinned and checked against its published checksum; Renovate raises the pins.
 
-FROM docker.io/library/golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS build
+FROM docker.io/library/golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
