@@ -79,8 +79,6 @@
     </form>
   </details>
   {{range .Uploads}}<form id="remove-{{.ID}}" method="post" action="/files/{{.ID}}/delete" hidden></form>{{end}}
-  {{range .Uploads}}{{if .Favourites}}<p class="small">Favourites from the file <strong>{{.Name}}</strong> ({{songs .Count}})
-    <button form="remove-{{.ID}}" class="danger small" data-confirm="Remove the file {{.Name}}? Its songs stay in Navidrome.">Remove</button></p>{{end}}{{end}}
   {{end}}
 
   {{if and .Connected (not .NeedsSignIn) .Cards}}
@@ -89,7 +87,7 @@
     <div class="cards">
     {{range .Cards}}
       <article class="card{{if .Kept}} kept{{end}}{{if not .Readable}} off{{end}}">
-        {{if .Favourites}}<span class="art heart" aria-hidden="true">♥</span>
+        {{if .Favourites}}<span class="art heart{{if .Files}} from-files{{end}}" aria-hidden="true">♥</span>
         {{else if .Image}}<img class="art" src="{{.Image}}" alt="" width="56" height="56" loading="lazy">
         {{else}}<span class="art" aria-hidden="true">{{initial .Name}}</span>{{end}}
         <div>
@@ -99,9 +97,11 @@
         {{if .Readable}}
         <div class="row">
           {{if .Remove}}<button form="remove-{{.Remove}}" class="danger small" data-confirm="Remove the file {{.Name}}? Its songs stay in Navidrome.">Remove</button>{{end}}
-          <label class="switch"><input type="checkbox" name="list" value="{{.ID}}" {{if .Kept}}checked{{end}} {{if not $.Agreed}}disabled{{end}}> Keep<span class="visually-hidden"> {{.Name}}</span></label>
+          {{if not .Files}}<label class="switch"><input type="checkbox" name="list" value="{{.ID}}" {{if .Kept}}checked{{end}} {{if not $.Agreed}}disabled{{end}}> Keep<span class="visually-hidden"> {{.Name}}</span></label>{{end}}
           {{if .Kept}}<span class="small muted">{{if .LastError}}<span class="badge danger">{{.LastError}}</span>{{else if not .Synced.IsZero}}read {{ago .Synced}} · <a href="{{.History}}">history</a>{{else}}reading soon{{end}}</span>{{end}}
         </div>
+        {{with .Files}}<ul class="file-list">{{range .}}<li><span>{{.Name}} <span class="muted">· {{songs .Count}}</span></span>
+          <button form="remove-{{.ID}}" class="danger small" data-confirm="Remove the file {{.Name}}? Its songs stay in Navidrome.">Remove</button></li>{{end}}</ul>{{end}}
         {{if .Kept}}<div class="progress" data-list="{{$name}}/{{.ID}}" {{if not .Wanted}}hidden{{end}}>{{template "bar" .}}</div>{{end}}
         {{else}}<p class="why">{{.Why}}</p>{{end}}
       </article>

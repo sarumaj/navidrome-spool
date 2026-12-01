@@ -163,6 +163,9 @@ a.stat:hover { border-color: var(--accent); }
   display: grid; place-items: center; font-weight: 700; color: var(--muted); font-size: 1.2rem;
 }
 .art.heart { background: linear-gradient(135deg, #5b2ae0, #b8f1d0); color: #fff; }
+.art.heart.from-files { background: linear-gradient(135deg, #b4541a, #f3d58a); }
+.card .file-list { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; font-size: 0.875rem; }
+.card .file-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .card .name { font-weight: 700; overflow-wrap: anywhere; }
 .card .meta { color: var(--muted); font-size: 0.875rem; }
 .card .row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }

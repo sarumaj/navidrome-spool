@@ -401,3 +401,35 @@ func TestOthersSongsAreNotShownAsFetching(t *testing.T) {
 		t.Error("ben sees anna's song")
 	}
 }
+
+// The files' favourites have a card only with a favourites file, no Keep switch (a Save cannot
+// drop them), and go with the last such file; a provider's are named after it.
+func TestFavouritesFromFiles(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	e.server.Providers["files"] = &files.Files{Store: e.store}
+	e.server.Engine.Providers["files"] = e.server.Providers["files"]
+	if body := e.do("GET", "/", "anna", nil).Body.String(); strings.Contains(body, "Favourites from files") {
+		t.Error("a favourites card without a favourites file")
+	}
+	id, _ := e.store.SaveUpload(ctx, store.Upload{Person: "anna", Name: "Liked export", Favourites: true,
+		Tracks: []provider.Track{{ID: "t1", Title: "One"}}})
+	_ = e.store.AddPick(ctx, "anna", "files", store.Favourites, "Favourites")
+	body := e.do("GET", "/", "anna", nil).Body.String()
+	if !strings.Contains(body, "Favourites from files") || !strings.Contains(body, "Liked export") {
+		t.Errorf("no card with its file: %s", body)
+	}
+	if strings.Contains(body, `value="`+store.Favourites+`"`) {
+		t.Error("the files' favourites have a Keep switch")
+	}
+	_ = e.post("/picks/files", "anna", url.Values{})
+	if picks, _ := e.store.Picks(ctx, "anna"); len(picks) != 1 || picks[0].List != store.Favourites {
+		t.Errorf("a Save dropped the favourites: %+v", picks)
+	}
+	if rec := e.post("/files/"+strconv.FormatInt(id, 10)+"/delete", "anna", nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if picks, _ := e.store.Picks(ctx, "anna"); len(picks) != 0 {
+		t.Errorf("the favourites stayed without their file: %+v", picks)
+	}
+}

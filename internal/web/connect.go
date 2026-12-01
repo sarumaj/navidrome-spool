@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -125,6 +126,18 @@ func (s *Server) deleteUpload(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.RemovePick(r.Context(), person.Name, "files", strconv.FormatInt(id, 10)); err != nil {
 		s.fail(w, r, http.StatusInternalServerError, "The file's pick could not be removed.")
 		return
+	}
+	// The last favourites file gone, the files' favourites go with it.
+	ups, err := s.Store.Uploads(r.Context(), person.Name, false)
+	if err != nil {
+		s.fail(w, r, http.StatusInternalServerError, "Your uploads could not be read.")
+		return
+	}
+	if !slices.ContainsFunc(ups, func(u store.Upload) bool { return u.Favourites }) {
+		if err := s.Store.RemovePick(r.Context(), person.Name, "files", store.Favourites); err != nil {
+			s.fail(w, r, http.StatusInternalServerError, "The favourites' pick could not be removed.")
+			return
+		}
 	}
 	s.Engine.RequestSync(person.Name)
 	s.back(w, r, "/", "upload-off")

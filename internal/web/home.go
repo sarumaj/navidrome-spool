@@ -17,7 +17,8 @@ import (
 // card is a list on the library page: a playlist, or a provider's favourites.
 type card struct {
 	ID, Name, Owner, Image, Why, Link, History string
-	Remove                                     string // an upload's id, for its Remove button
+	Remove                                     string         // an upload's id, for its Remove button
+	Files                                      []store.Upload // the favourites' files: no Keep switch, a Remove each
 	Total                                      int
 	Readable, Kept, Favourites                 bool
 	Done, Waiting, Review, Failed, Wanted      int
@@ -130,12 +131,26 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 				}
 				s.Log.Warn("playlists", "person", person.Name, "provider", name, "error", err)
 			}
-			fav := card{ID: store.Favourites, Name: "Favourites", Owner: "songs you liked", Readable: true, Favourites: true,
-				Link: "/favourites/" + name}
+			// Each provider's liked songs are a list of their own, named after it, so that two
+			// services' favourites are told apart. The files' favourites are the uploads marked as
+			// favourites: shown only once there is one, and kept for as long as there is (an upload
+			// picks them, and removing its file is how they go), so without a Keep switch.
 			if v.Kind == "builtin" {
-				fav.Owner, fav.Link = "uploads marked as favourites", ""
+				fav := card{ID: store.Favourites, Name: "Favourites from files", Owner: "uploaded as favourites",
+					Readable: true, Favourites: true}
+				for _, u := range v.Uploads {
+					if u.Favourites {
+						fav.Files = append(fav.Files, u)
+						fav.Total += u.Count
+					}
+				}
+				if len(fav.Files) > 0 {
+					v.Cards = append(v.Cards, fav)
+				}
+			} else {
+				v.Cards = append(v.Cards, card{ID: store.Favourites, Name: p.Display() + " favourites",
+					Owner: "songs you liked on " + p.Display(), Readable: true, Favourites: true, Link: "/favourites/" + name})
 			}
-			v.Cards = append(v.Cards, fav)
 			for _, l := range lists {
 				c := card{ID: l.ID, Name: l.Name, Owner: l.Owner, Image: l.Image, Total: l.Total, Readable: l.Readable, Why: l.Why}
 				if v.Kind == "builtin" {
