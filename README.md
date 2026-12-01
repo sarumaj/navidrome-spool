@@ -27,7 +27,10 @@ in step. Songs no upload fits well enough wait on the *Queue* page for the perso
 
 - Several people in one service, each with their own streaming accounts, Navidrome account and
   library.
-- Playlists become Navidrome playlists; liked songs become starred songs.
+- Playlists become Navidrome playlists; liked songs become starred songs, and a playlist of
+  their own too, named after the provider ("Favourites (Spotify)"). The provider decides the
+  stars: one Navidrome lost (a new database) is set again, and a star taken off in Navidrome
+  comes back while the song is a favourite there. A star set in Navidrome is never taken off.
 - Sync on the server, on a schedule, without a browser open.
 - Tags from the streaming service and MusicBrainz, cover art, artist pictures, synced lyrics.
 - Every outside request through an HTTP proxy if you want one.
