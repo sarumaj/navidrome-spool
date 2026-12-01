@@ -6,6 +6,16 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-01
+
+### Added
+
+- each favourites card named after its source; the files' only with a favourites file
+
+### Fixed
+
+- a form's fields, switch and button on one line, whatever help a field has
+
 ## 0.2.0 - 2026-11-30
 
 ### Added
