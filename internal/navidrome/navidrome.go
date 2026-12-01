@@ -89,6 +89,9 @@ type envelope struct {
 			Playlist []Playlist `json:"playlist"`
 		} `json:"playlists"`
 		Playlist Playlist `json:"playlist"`
+		Starred2 struct {
+			Song []Song `json:"song"`
+		} `json:"starred2"`
 	} `json:"subsonic-response"`
 }
 
@@ -203,6 +206,19 @@ func (c *Client) Replace(ctx context.Context, id string, songs []string) error {
 func (c *Client) Describe(ctx context.Context, id, name, comment string) error {
 	_, err := c.call(ctx, "updatePlaylist", url.Values{"playlistId": {id}, "name": {name}, "comment": {comment}})
 	return notFound(err)
+}
+
+// Starred lists the ids of the songs the person has starred.
+func (c *Client) Starred(ctx context.Context) ([]string, error) {
+	env, err := c.call(ctx, "getStarred2", nil)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(env.Response.Starred2.Song))
+	for _, s := range env.Response.Starred2.Song {
+		ids = append(ids, s.ID)
+	}
+	return ids, nil
 }
 
 // Star stars songs for the person.

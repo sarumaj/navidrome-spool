@@ -169,6 +169,16 @@ func (n *nd) Describe(_ context.Context, id, name, comment string) error {
 	return nil
 }
 
+func (n *nd) Starred(context.Context) ([]string, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []string
+	for id := range n.starred {
+		out = append(out, id)
+	}
+	return out, nil
+}
+
 func (n *nd) Star(_ context.Context, ids ...string) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -299,12 +309,22 @@ func TestSyncFetchAndNavidrome(t *testing.T) {
 	if pending, err := v.e.Reconcile(ctx, v.anna); err != nil || pending != 0 {
 		t.Fatalf("after the scan: pending %d, %v", pending, err)
 	}
-	if len(v.nd.playlists) != 1 {
+	// The playlist, and the favourites' own.
+	if len(v.nd.playlists) != 2 {
 		t.Fatalf("%d playlists", len(v.nd.playlists))
 	}
 	for _, p := range v.nd.playlists {
-		if p.Name != "Road trip" || len(p.Entry) != 2 || p.Entry[0].ID != "nd-t1" || !strings.HasPrefix(p.Comment, "navidrome-spool spotify:own") {
-			t.Errorf("playlist %+v", p)
+		switch p.Name {
+		case "Road trip":
+			if len(p.Entry) != 2 || p.Entry[0].ID != "nd-t1" || !strings.HasPrefix(p.Comment, "navidrome-spool spotify:own") {
+				t.Errorf("playlist %+v", p)
+			}
+		case "Favourites (Spotify)":
+			if len(p.Entry) != 1 || p.Entry[0].ID != "nd-t2" {
+				t.Errorf("favourites' playlist %+v", p)
+			}
+		default:
+			t.Errorf("playlist %q", p.Name)
 		}
 	}
 	if !v.nd.starred["nd-t2"] || v.nd.starred["nd-t1"] {
@@ -322,8 +342,11 @@ func TestSyncFetchAndNavidrome(t *testing.T) {
 		t.Errorf("stars after unliking: %v", v.nd.starred)
 	}
 	for _, p := range v.nd.playlists {
-		if p.Entry[0].ID != "nd-t2" {
+		switch {
+		case p.Name == "Road trip" && (len(p.Entry) == 0 || p.Entry[0].ID != "nd-t2"):
 			t.Errorf("not reordered: %+v", p.Entry)
+		case p.Name == "Favourites (Spotify)" && len(p.Entry) != 0:
+			t.Errorf("the favourites' playlist kept the unliked song: %+v", p.Entry)
 		}
 	}
 }
@@ -538,6 +561,56 @@ func TestFavouritesOfTwoProvidersStayStarred(t *testing.T) {
 	}
 	if len(v.nd.starred) != 2 {
 		t.Fatalf("stars %v: both providers' favourites", v.nd.starred)
+	}
+}
+
+func TestStarsNavidromeLostAreSetAgain(t *testing.T) {
+	ctx := context.Background()
+	v := setup(t)
+	v.fake.Liked = []map[string]any{{"added_at": "2026-01-02T03:04:05Z", "track": spotifytest.Track("t1", "One", 200, "Artist")}}
+	_ = v.e.Store.SetPicks(ctx, "anna", "spotify", map[string]string{store.Favourites: "Favourites"})
+	_ = v.e.SyncPerson(ctx, v.anna)
+	v.drain(t)
+	v.nd.Scan(t, v.anna.Library)
+	if _, err := v.e.Reconcile(ctx, v.anna); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.nd.starred) != 1 {
+		t.Fatalf("stars %v", v.nd.starred)
+	}
+	// Navidrome loses its stars (a new database); spool still remembers having set them.
+	v.nd.starred = map[string]bool{}
+	if _, err := v.e.Reconcile(ctx, v.anna); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.nd.starred) != 1 {
+		t.Errorf("stars %v: the lost star is set again", v.nd.starred)
+	}
+}
+
+func TestFavouritesHaveAPlaylistNamedAfterTheProvider(t *testing.T) {
+	ctx := context.Background()
+	v := setup(t)
+	v.fake.Liked = []map[string]any{{"added_at": "2026-01-02T03:04:05Z", "track": spotifytest.Track("t1", "One", 200, "Artist")}}
+	_ = v.e.Store.SetPicks(ctx, "anna", "spotify", map[string]string{store.Favourites: "Favourites"})
+	_ = v.e.SyncPerson(ctx, v.anna)
+	v.drain(t)
+	v.nd.Scan(t, v.anna.Library)
+	for range 2 {
+		if _, err := v.e.Reconcile(ctx, v.anna); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(v.nd.playlists) != 1 {
+		t.Fatalf("playlists %v: one for the favourites", v.nd.playlists)
+	}
+	for _, p := range v.nd.playlists {
+		if p.Name != "Favourites (Spotify)" || len(p.Entry) != 1 {
+			t.Errorf("playlist %q with %d songs", p.Name, len(p.Entry))
+		}
+	}
+	if len(v.nd.starred) != 1 {
+		t.Errorf("stars %v: the favourites are starred too", v.nd.starred)
 	}
 }
 

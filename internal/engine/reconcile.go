@@ -69,12 +69,19 @@ func (e *Engine) Reconcile(ctx context.Context, person config.Person) (pending i
 			ids = append(ids, id)
 			idOf[id] = s.ID
 		}
+		name := pick.Name
 		if pick.List == store.Favourites {
 			sawFavourites = true
 			for nid, song := range idOf {
 				favourites[nid] = song
 			}
-			continue
+			// Starred below, and a playlist of their own too, named after the provider: each
+			// provider's favourites list is called the same.
+			display := pick.Provider
+			if p, ok := e.Providers[pick.Provider]; ok {
+				display = p.Display()
+			}
+			name = fmt.Sprintf("%s (%s)", pick.Name, display)
 		}
 		if len(ids) == 0 && pick.NavidromePlaylist == "" {
 			continue // nothing to show yet: no empty playlist
@@ -84,7 +91,7 @@ func (e *Engine) Reconcile(ctx context.Context, person config.Person) (pending i
 				return pending, err
 			}
 		}
-		if err := e.playlist(ctx, nd, person, pick, ids, existing); err != nil {
+		if err := e.playlist(ctx, nd, person, pick, name, ids, existing); err != nil {
 			firstErr = errors.Join(firstErr, fmt.Errorf("playlist %s: %w", pick.Name, err))
 		}
 	}
@@ -168,20 +175,26 @@ func (e *Engine) navidromeID(ctx context.Context, nd Navidrome, person string, s
 	return found, nil
 }
 
-// stars stars the favourites spool has not starred yet and takes off the stars it set on songs
-// no longer favourites. A star the person set themselves is never taken off.
+// stars stars the favourites Navidrome does not show starred and takes off the stars spool set on
+// songs no longer favourites. A star the person set themselves is never taken off. What
+// Navidrome shows, not what spool remembers, decides what is starred: stars that Navidrome lost
+// (a new database, a library moved) are set again.
 func (e *Engine) stars(ctx context.Context, nd Navidrome, person string, want map[string]int64) error {
 	have, err := e.Store.Stars(ctx, person)
 	if err != nil {
 		return err
 	}
-	starred := map[int64]bool{}
-	for song := range have {
-		starred[song] = true
+	shown, err := nd.Starred(ctx)
+	if err != nil {
+		return err
+	}
+	inNavidrome := map[string]bool{}
+	for _, id := range shown {
+		inNavidrome[id] = true
 	}
 	var add []string
 	for nid, song := range want {
-		if !starred[song] {
+		if !inNavidrome[nid] || have[song] != nid {
 			add = append(add, nid)
 		}
 	}
@@ -221,7 +234,7 @@ func (e *Engine) stars(ctx context.Context, nd Navidrome, person string, want ma
 // playlist makes the person's Navidrome playlist of a pick hold ids, in order: the one spool
 // made (by its id or its comment), else one of the same name the person owns (made before spool),
 // else a new one.
-func (e *Engine) playlist(ctx context.Context, nd Navidrome, person config.Person, pick store.Pick, ids []string, existing []navidrome.Playlist) error {
+func (e *Engine) playlist(ctx context.Context, nd Navidrome, person config.Person, pick store.Pick, name string, ids []string, existing []navidrome.Playlist) error {
 	display := pick.Provider
 	if p, ok := e.Providers[pick.Provider]; ok {
 		display = p.Display()
@@ -237,7 +250,7 @@ func (e *Engine) playlist(ctx context.Context, nd Navidrome, person config.Perso
 		}
 		if id == "" {
 			for _, p := range existing {
-				if p.Name == pick.Name && (p.Owner == "" || p.Owner == person.Navidrome.User) {
+				if p.Name == name && (p.Owner == "" || p.Owner == person.Navidrome.User) {
 					id = p.ID
 				}
 			}
@@ -255,8 +268,8 @@ func (e *Engine) playlist(ctx context.Context, nd Navidrome, person config.Perso
 					return err
 				}
 			}
-			if current.Comment != note || current.Name != pick.Name {
-				if err := nd.Describe(ctx, id, pick.Name, note); err != nil {
+			if current.Comment != note || current.Name != name {
+				if err := nd.Describe(ctx, id, name, note); err != nil {
 					return err
 				}
 			}
@@ -264,10 +277,10 @@ func (e *Engine) playlist(ctx context.Context, nd Navidrome, person config.Perso
 	}
 	if id == "" {
 		var err error
-		if id, err = nd.Create(ctx, pick.Name, ids); err != nil {
+		if id, err = nd.Create(ctx, name, ids); err != nil {
 			return err
 		}
-		if err := nd.Describe(ctx, id, pick.Name, note); err != nil {
+		if err := nd.Describe(ctx, id, name, note); err != nil {
 			return err
 		}
 	}

@@ -39,6 +39,7 @@ type Navidrome interface {
 	Create(ctx context.Context, name string, songs []string) (string, error)
 	Replace(ctx context.Context, id string, songs []string) error
 	Describe(ctx context.Context, id, name, comment string) error
+	Starred(ctx context.Context) ([]string, error)
 	Star(ctx context.Context, ids ...string) error
 	Unstar(ctx context.Context, ids ...string) error
 }
