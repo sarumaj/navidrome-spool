@@ -230,13 +230,22 @@ td.num { color: var(--muted); font-variant-numeric: tabular-nums; width: 3rem; }
 
 /* Forms. */
 label.field { display: grid; gap: 0.3rem; font-weight: 600; }
+label.field .small { font-weight: 400; }
 input[type="text"], input[type="url"], input[type="password"], input:not([type]), input[type="file"] {
   font: inherit; padding: 0.5rem 0.7rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
   min-width: 0;
 }
-.form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-end; }
+/* A row of fields is aligned at the top, each field's caption one line high, and the switch and
+   the button stepped down by that line: the inputs, the switch and the button then share a line
+   however much help a field has below its input. A hint for the whole row has a line of its own. */
+.form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-start; }
 .form-row > * { flex: 1 1 14rem; }
-.form-row > .switch, .form-row > button { flex: 0 0 auto; }
+.form-row > .switch, .form-row > button { flex: 0 0 auto; margin-top: 1.8rem; }
+.form-row > label.field { grid-template-rows: 1.5rem auto; }
+.form-row input:not([type="checkbox"]), .form-row > button, .form-row > .switch { min-height: 2.75rem; box-sizing: border-box; }
+.form-row > .hint { flex-basis: 100%; margin: 0; }
+/* Stacked on a phone, the switch and the button need no step. */
+@media (max-width: 640px) { .form-row > .switch, .form-row > button { margin-top: 0; } }
 .savebar { display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; }
 .js .savebar.auto button { display: none; }
 .saving-note { color: var(--muted); font-size: 0.875rem; }
