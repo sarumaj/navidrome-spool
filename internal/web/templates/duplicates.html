@@ -1,0 +1,43 @@
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>Duplicates</h1>
+    <p class="muted">Songs spool filed that look like the same song: the same recording, or the same title and artist
+      with lengths within three seconds. Keep one (the newest file is chosen), and the others are merged into it: their
+      playlists and stars move to it, and their files go to spool's trash, not deleted. Only spool's own songs are
+      compared, not the rest of the library.</p>
+  </div>
+</div>
+
+{{if .Groups}}
+<p class="muted">{{len .Groups}} {{if eq (len .Groups) 1}}group{{else}}groups{{end}}.</p>
+{{$wants := .Wants}}
+{{range $g, $group := .Groups}}
+<section class="panel" aria-labelledby="dup-{{$g}}">
+  <div class="panel-head"><h2 id="dup-{{$g}}">{{(index $group.Songs 0).Track.Title}}</h2>
+    <span class="small muted">{{range $i, $r := $group.Reasons}}{{if $i}} · {{end}}{{$r}}{{end}}</span></div>
+  <form method="post" action="/duplicates/merge">
+    <div class="table-wrap"><table class="stack">
+      <thead><tr><th scope="col">Keep</th><th scope="col">Song</th><th scope="col">Length</th><th scope="col">File</th><th scope="col">In lists</th></tr></thead>
+      <tbody>
+      {{range $i, $s := $group.Songs}}
+        <tr>
+          <td><input type="hidden" name="song" value="{{$s.ID}}">
+            <input type="radio" name="keep" value="{{$s.ID}}" id="keep-{{$s.ID}}" {{if eq $i 0}}checked{{end}}>
+            <label class="visually-hidden" for="keep-{{$s.ID}}">Keep this one</label></td>
+          <td>{{template "songcell" $s.Track}}</td>
+          <td>{{minutes $s.Track.Duration}}</td>
+          <td class="small"><code>{{$s.Path}}</code><br><span class="muted">{{if $s.Modified.IsZero}}the file is gone{{else}}{{ago $s.Modified}}{{end}}</span></td>
+          <td class="num">{{index $wants $s.ID}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    <div class="actions"><button>Merge into the one kept</button></div>
+  </form>
+</section>
+{{end}}
+{{else}}
+<div class="notice ok" role="status"><p>No duplicates among spool's songs.</p></div>
+{{end}}
+{{template "foot" .}}

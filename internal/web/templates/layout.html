@@ -15,6 +15,7 @@
   <nav class="nav" aria-label="Main">
     <a href="/" {{if eq .Nav "library"}}aria-current="page"{{end}}>Library</a>
     <a href="/queue" {{if eq .Nav "queue"}}aria-current="page"{{end}}>Queue <span class="count" data-s="review" {{if not .ReviewCount}}hidden{{end}}>{{.ReviewCount}}</span><span class="visually-hidden"> songs need your choice</span></a>
+    {{if .IsAdmin}}<a href="/duplicates" {{if eq .Nav "duplicates"}}aria-current="page"{{end}}>Duplicates</a>{{end}}
   </nav>
   <div class="user"><span class="avatar" aria-hidden="true">{{initial .Person}}</span><span>{{.Person}}</span></div>
 </header>
