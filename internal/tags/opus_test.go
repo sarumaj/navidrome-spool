@@ -139,3 +139,38 @@ func TestLoudness(t *testing.T) {
 		}
 	}
 }
+
+func TestReadHeadReadsWhatReadDoes(t *testing.T) {
+	path := copyFixture(t)
+	c, _ := Read(path)
+	// A large cover spreads the tags over many pages.
+	c.Set("METADATA_BLOCK_PICTURE", Picture("image/jpeg", bytes.Repeat([]byte{7}, 300_000), 0, 0))
+	c.Set("ALBUM", "25")
+	if err := Write(path, c); err != nil {
+		t.Fatal(err)
+	}
+	head, err := ReadHead(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, _ := Read(path)
+	if head.Get("ALBUM") != "25" || head.Get("METADATA_BLOCK_PICTURE") != full.Get("METADATA_BLOCK_PICTURE") || len(head) != len(full) {
+		t.Errorf("head %d fields, full %d", len(head), len(full))
+	}
+	for name, data := range map[string][]byte{"cut.opus": mustRead(t, path)[:4000], "not.opus": []byte("ID3 not an ogg file at all")} {
+		bad := filepath.Join(t.TempDir(), name)
+		_ = os.WriteFile(bad, data, 0o600)
+		if _, err := ReadHead(bad); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
