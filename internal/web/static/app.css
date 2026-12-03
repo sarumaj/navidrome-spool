@@ -208,6 +208,9 @@ a.stat:hover { border-color: var(--accent); }
 .badge.waiting { background: var(--info-soft); color: var(--info); }
 .badge.review, .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .badge.failed, .badge.danger { background: var(--danger-soft); color: var(--danger); }
+/* A list's error on its card: a sentence that wraps, the raw error folded under it. */
+.badge.danger { white-space: normal; }
+.error-details p { overflow-wrap: anywhere; margin: 0.3rem 0 0; }
 
 /* Tables. */
 .table-wrap { overflow-x: auto; }

@@ -75,6 +75,27 @@ func youtubeThumb(address string) string {
 }
 
 // plainError turns a fetch's error into words for people; the original stays in a details box.
+// plainListError says in plain words why reading a list (a playlist, the favourites) failed,
+// for its card; the raw error stays under its details.
+func plainListError(e string) string {
+	l := strings.ToLower(e)
+	switch {
+	case e == "":
+		return ""
+	case strings.Contains(l, "proxy"):
+		return "The home connection did not answer; trying again later."
+	case strings.Contains(l, "invalid_grant") || strings.Contains(l, "401") || strings.Contains(l, "revoked"):
+		return "The account's connection expired: connect it again."
+	case strings.Contains(l, "429"):
+		return "The service asked to wait; trying again later."
+	case strings.Contains(l, "timeout") || strings.Contains(l, "timed out") || strings.Contains(l, "connection refused") ||
+		strings.Contains(l, "no such host") || strings.Contains(l, "eof"):
+		return "The service did not answer; trying again later."
+	default:
+		return "Reading the list failed; trying again later."
+	}
+}
+
 func plainError(e string) string {
 	l := strings.ToLower(e)
 	switch {

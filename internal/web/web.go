@@ -64,6 +64,7 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	},
 	"youtubeThumb": youtubeThumb,
 	"plain":        plainError,
+	"plainList":    plainListError,
 	"pct": func(n, of int) int {
 		if of <= 0 {
 			return 0

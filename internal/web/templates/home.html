@@ -98,8 +98,9 @@
         <div class="row">
           {{if .Remove}}<button form="remove-{{.Remove}}" class="danger small" data-confirm="Remove the file {{.Name}}? Its songs stay in Navidrome.">Remove</button>{{end}}
           {{if not .Files}}<label class="switch"><input type="checkbox" name="list" value="{{.ID}}" {{if .Kept}}checked{{end}} {{if not $.Agreed}}disabled{{end}}> Keep<span class="visually-hidden"> {{.Name}}</span></label>{{end}}
-          {{if .Kept}}<span class="small muted">{{if .LastError}}<span class="badge danger">{{.LastError}}</span>{{else if not .Synced.IsZero}}read {{ago .Synced}} · <a href="{{.History}}">history</a>{{else}}reading soon{{end}}</span>{{end}}
+          {{if .Kept}}<span class="small muted">{{if .LastError}}<span class="badge danger">{{plainList .LastError}}</span>{{else if not .Synced.IsZero}}read {{ago .Synced}} · <a href="{{.History}}">history</a>{{else}}reading soon{{end}}</span>{{end}}
         </div>
+        {{if and .Kept .LastError}}<details class="error-details"><summary class="small">details</summary><p class="small muted">{{.LastError}}</p></details>{{end}}
         {{with .Files}}<ul class="file-list">{{range .}}<li><span>{{.Name}} <span class="muted">· {{songs .Count}}</span></span>
           <button form="remove-{{.ID}}" class="danger small" data-confirm="Remove the file {{.Name}}? Its songs stay in Navidrome.">Remove</button></li>{{end}}</ul>{{end}}
         {{if .Kept}}<div class="progress" data-list="{{$name}}/{{.ID}}" {{if not .Wanted}}hidden{{end}}>{{template "bar" .}}</div>{{end}}
