@@ -6,6 +6,12 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-03
+
+### Added
+
+- **files:** pick playlist files from a Nextcloud folder
+
 ## 0.5.1 - 2026-12-03
 
 ### Fixed
