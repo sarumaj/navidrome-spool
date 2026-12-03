@@ -68,6 +68,8 @@ type Engine struct {
 	dirty   map[string]bool      // persons whose Navidrome needs a look
 	locks   map[string]*sync.Mutex
 	current *Current
+	// heads are the files' album tags as last read (albums.go), by path.
+	heads map[string]head
 }
 
 // Current is the song the worker fetches now.

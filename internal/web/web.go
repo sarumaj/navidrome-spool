@@ -128,6 +128,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /songs/{id}/{action}", s.songAction)
 	mux.HandleFunc("GET /duplicates", s.duplicates)
 	mux.HandleFunc("POST /duplicates/merge", s.mergeDuplicates)
+	mux.HandleFunc("POST /duplicates/albums/merge", s.mergeAlbums)
 	outer := http.NewServeMux()
 	outer.HandleFunc("GET /healthz", s.healthz)
 	outer.Handle("GET /static/", http.FileServerFS(static))

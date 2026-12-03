@@ -38,6 +38,10 @@ in step. Songs no upload fits well enough wait on the *Queue* page for the perso
 - Duplicates among spool's songs (the same recording, or the same title, artist and length),
   for an admin to merge: the newest file is kept, the lists and stars move to it, and the
   others' files go to `<data_dir>/trash/`, not deleted.
+- Albums Navidrome shows apart that are one album (the same title and artist in different
+  libraries, or tagged with different MusicBrainz releases, dates or spellings), for an admin to
+  merge: the songs of the others get the kept album's tags (album, album artist, release, date,
+  cover) and move into its folder; folders left without songs go to the trash.
 - Songs filed once for everyone, or a copy in each person's library (`library.shared: false`).
 - A watched folder for playlist files an admin puts there.
 - One static Go binary; yt-dlp and ffmpeg do the downloading and encoding.

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/store"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/tags"
 )
 
 func TestDuplicatesAreTheAdminsPage(t *testing.T) {
@@ -47,5 +50,73 @@ func TestDuplicatesAreTheAdminsPage(t *testing.T) {
 	}
 	if _, err := e.store.Song(ctx, one); err != nil {
 		t.Errorf("the kept song: %v", err)
+	}
+}
+
+func TestAlbumsShownApartAreMergedFromThePage(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	for i := range e.server.Config.People {
+		e.server.Config.People[i].Admin = e.server.Config.People[i].Name == "anna"
+	}
+	e.server.Config.DataDir = t.TempDir()
+	for i := range e.server.Config.People {
+		e.server.Config.People[i].Library = t.TempDir()
+	}
+	if rec := e.do("GET", "/duplicates", "anna", nil); !strings.Contains(rec.Body.String(), "No album is shown apart") {
+		t.Fatalf("nothing to show: %s", rec.Body)
+	}
+	sine, err := os.ReadFile("../tags/testdata/sine.opus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []struct{ person, path, title, release string }{
+		{"anna", "Adele/Adele - 25 (2015)/01 Hello.opus", "Hello", "rel-a"},
+		{"ben", "Adele/Adele - 25 (2015)/02 Remedy.opus", "Remedy", "rel-b"},
+	} {
+		p, _ := e.server.Config.Person(s.person)
+		full := filepath.Join(p.Library, s.path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, sine, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := tags.Read(full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Set("ALBUM", "25")
+		c.Set("ALBUMARTIST", "Adele")
+		c.Set("MUSICBRAINZ_ALBUMID", s.release)
+		if err := tags.Write(full, c); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.store.AddKnown(ctx, "spotify", provider.Track{ID: s.title, Title: s.title, Artists: []string{"Adele"},
+			Album: "25", AlbumArtists: []string{"Adele"}, ReleaseDate: "2015"}, s.person, s.path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := e.do("GET", "/duplicates", "anna", nil).Body.String()
+	for _, want := range []string{"Adele · 25", "in different libraries · different MusicBrainz releases",
+		`href="https://musicbrainz.org/release/rel-a"`, "anna&#39;s library", "<code>Adele/Adele - 25 (2015)</code>",
+		`action="/duplicates/albums/merge"`, "Merge into the album kept"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	groups, _ := e.server.Engine.FindAlbumDuplicates(ctx)
+	form := url.Values{"keep": {groups[0].Albums[0].Key}, "album": {groups[0].Albums[0].Key, groups[0].Albums[1].Key}}
+	if rec := e.post("/duplicates/albums/merge", "ben", form); rec.Code != http.StatusNotFound {
+		t.Errorf("ben merged: %d", rec.Code)
+	}
+	if rec := e.post("/duplicates/albums/merge", "anna", url.Values{"album": form["album"]}); rec.Code != http.StatusBadRequest {
+		t.Errorf("no album kept: %d", rec.Code)
+	}
+	if rec := e.post("/duplicates/albums/merge", "anna", form); rec.Code != http.StatusSeeOther {
+		t.Fatalf("merge: %d %s", rec.Code, rec.Body)
+	}
+	if groups, _ := e.server.Engine.FindAlbumDuplicates(ctx); len(groups) != 0 {
+		t.Errorf("still apart: %+v", groups)
 	}
 }

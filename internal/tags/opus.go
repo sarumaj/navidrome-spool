@@ -11,11 +11,13 @@
 package tags
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -252,6 +254,72 @@ func Read(path string) (Comments, error) {
 	}
 	_, c, err := parseComments(packet)
 	return c, err
+}
+
+// ReadHead returns a file's comments like Read, reading only the pages before the audio: for
+// many files at a time, where reading each whole file would be slow.
+func ReadHead(path string) (Comments, error) {
+	f, err := os.Open(path) //nolint:gosec // a file of the library
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	r := bufio.NewReaderSize(f, 64<<10)
+	var pages []page
+	size := 0
+	for {
+		p, err := readPage(r)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		pages = append(pages, p)
+		if len(pages) == 1 && !bytes.HasPrefix(p.data, []byte("OpusHead")) {
+			return nil, fmt.Errorf("%s: %w", path, errNotOpus)
+		}
+		if size += len(p.data); size > maxTags {
+			return nil, fmt.Errorf("%s: the tags are larger than %d bytes", path, maxTags)
+		}
+		// The tags packet ends on the first page after the head whose last segment is short.
+		if segs := p.segments; len(pages) > 1 && len(segs) > 0 && segs[len(segs)-1] < 255 {
+			_, packet, _, err := split(pages)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			_, c, err := parseComments(packet)
+			return c, err
+		}
+	}
+}
+
+// maxTags is the most ReadHead reads of a file's head and tags: a large cover is a few MB.
+const maxTags = 32 << 20
+
+// readPage reads one Ogg page.
+func readPage(r io.Reader) (page, error) {
+	var h [27]byte
+	if _, err := io.ReadFull(r, h[:]); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return page{}, errors.New("the Ogg file is cut short")
+		}
+		return page{}, err
+	}
+	if string(h[:4]) != "OggS" || h[4] != 0 {
+		return page{}, errNotOpus
+	}
+	segs := make([]byte, h[26])
+	if _, err := io.ReadFull(r, segs); err != nil {
+		return page{}, errors.New("the Ogg file is cut short")
+	}
+	size := 0
+	for _, s := range segs {
+		size += int(s)
+	}
+	data := make([]byte, size)
+	if _, err := io.ReadFull(r, data); err != nil {
+		return page{}, errors.New("the Ogg file is cut short")
+	}
+	return page{headerType: h[5], granule: binary.LittleEndian.Uint64(h[6:14]), serial: binary.LittleEndian.Uint32(h[14:18]),
+		sequence: binary.LittleEndian.Uint32(h[18:22]), segments: segs, data: data}, nil
 }
 
 // Write replaces a file's comments (the vendor string is kept), through a new file renamed

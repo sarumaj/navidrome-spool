@@ -2,13 +2,52 @@
 <div class="page-head">
   <div>
     <h1>Duplicates</h1>
-    <p class="muted">Songs spool filed that look like the same song: the same recording, or the same title and artist
-      with lengths within three seconds. Keep one (the newest file is chosen), and the others are merged into it: their
-      playlists and stars move to it, and their files go to spool's trash, not deleted. Only spool's own songs are
-      compared, not the rest of the library.</p>
+    <p class="muted">Albums and songs spool filed twice. Only spool's own songs are compared, not the rest of the
+      library.</p>
   </div>
 </div>
 
+<h2>Albums</h2>
+<p class="muted">Albums of the same title and artist that Navidrome shows apart: in different libraries, tagged with
+  different MusicBrainz releases or dates, or spelled differently. Keep one (the one with the most songs is chosen),
+  and the songs of the others move into it: they get its album, album artist, release, date and cover, and go into
+  its folder; folders left without songs go to spool's trash. Songs that are then twice in the album show among the
+  songs below.</p>
+{{if .Albums}}
+<p class="muted">{{len .Albums}} {{if eq (len .Albums) 1}}album{{else}}albums{{end}} shown apart.</p>
+{{range $g, $group := .Albums}}
+<section class="panel" aria-labelledby="album-{{$g}}">
+  <div class="panel-head"><h2 id="album-{{$g}}">{{$group.Artist}} · {{$group.Title}}</h2>
+    <span class="small muted">{{range $i, $r := $group.Reasons}}{{if $i}} · {{end}}{{$r}}{{end}}</span></div>
+  <form method="post" action="/duplicates/albums/merge">
+    <div class="table-wrap"><table class="stack">
+      <thead><tr><th scope="col">Keep</th><th scope="col">Album</th><th scope="col">Songs</th><th scope="col">Folder</th></tr></thead>
+      <tbody>
+      {{range $i, $a := $group.Albums}}
+        <tr>
+          <td><input type="hidden" name="album" value="{{$a.Key}}">
+            <input type="radio" name="keep" value="{{$a.Key}}" id="keep-album-{{$a.Key}}" {{if eq $i 0}}checked{{end}}>
+            <label class="visually-hidden" for="keep-album-{{$a.Key}}">Keep this one</label></td>
+          <td>{{$a.Title}}<br><span class="small muted">{{$a.Artist}}{{if $a.Date}} · {{$a.Date}}{{end}}{{if $a.Library}} · {{$a.Library}}&#39;s library{{end}}</span>
+            {{if $a.MBID}}<br><a class="small" href="https://musicbrainz.org/release/{{$a.MBID}}">MusicBrainz release</a>{{else}}<br><span class="small muted">no MusicBrainz release</span>{{end}}</td>
+          <td>{{songs (len $a.Songs)}}<details><summary class="small">which</summary><ul class="small">{{range $a.Songs}}<li>{{.Track.Title}}</li>{{end}}</ul></details></td>
+          <td class="small">{{range $a.Folders}}<code>{{.}}</code><br>{{end}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    <div class="actions"><button>Merge into the album kept</button></div>
+  </form>
+</section>
+{{end}}
+{{else}}
+<div class="notice ok" role="status"><p>No album is shown apart.</p></div>
+{{end}}
+
+<h2>Songs</h2>
+<p class="muted">Songs that look like the same song: the same recording, or the same title and artist with lengths
+  within three seconds. Keep one (the newest file is chosen), and the others are merged into it: their playlists and
+  stars move to it, and their files go to spool's trash, not deleted.</p>
 {{if .Groups}}
 <p class="muted">{{len .Groups}} {{if eq (len .Groups) 1}}group{{else}}groups{{end}}.</p>
 {{$wants := .Wants}}
