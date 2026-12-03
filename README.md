@@ -32,7 +32,10 @@ in step. Songs no upload fits well enough wait on the *Queue* page for the perso
   stars: one Navidrome lost (a new database) is set again, and a star taken off in Navidrome
   comes back while the song is a favourite there. A star set in Navidrome is never taken off.
 - Sync on the server, on a schedule, without a browser open.
-- Tags from the streaming service and MusicBrainz, cover art, artist pictures, synced lyrics.
+- Tags from the streaming service and MusicBrainz, cover art, artist pictures, synced lyrics
+  from LRCLIB: in the file's `LYRICS` tag (the only lyrics Navidrome's web player shows) and as
+  an `.lrc` beside it (for the apps). At each start, songs filed with only the `.lrc` get the
+  tag too.
 - Every outside request through an HTTP proxy if you want one.
 - Each list's history (what was added and removed), exportable, and restorable as a playlist.
 - Duplicates among spool's songs (the same recording, or the same title, artist and length),

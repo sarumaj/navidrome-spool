@@ -272,6 +272,16 @@ func (e *Engine) finish(ctx context.Context, song store.Song, owner config.Perso
 	if cover != nil {
 		c.Set("METADATA_BLOCK_PICTURE", tags.Picture(coverType, cover, 0, 0))
 	}
+	// The lyrics in the file too: Navidrome's web player shows only those (and only synced
+	// ones); the apps get the .lrc beside it.
+	var lyrics string
+	if e.Meta != nil {
+		var err error
+		if lyrics, err = e.Meta.LyricsFor(ctx, t); err != nil {
+			e.log().Info("lyrics", "song", song.ID, "error", err)
+		}
+		c.Set("LYRICS", lyrics)
+	}
 	if e.Config.ReplayGain.Enabled {
 		if l, err := tags.Measure(ctx, e.Config.ReplayGain.FFmpeg, file); err != nil {
 			e.log().Info("replaygain", "song", song.ID, "error", err)
@@ -317,12 +327,10 @@ func (e *Engine) finish(ctx context.Context, song store.Song, owner config.Perso
 		}
 		writeIfMissing(filepath.Join(filepath.Dir(full), name), cover)
 	}
+	if lyrics != "" {
+		writeIfMissing(strings.TrimSuffix(full, ".opus")+".lrc", []byte(lyrics))
+	}
 	if e.Meta != nil {
-		if lyrics, err := e.Meta.LyricsFor(ctx, t); err != nil {
-			e.log().Info("lyrics", "song", song.ID, "error", err)
-		} else if lyrics != "" {
-			writeIfMissing(strings.TrimSuffix(full, ".opus")+".lrc", []byte(lyrics))
-		}
 		e.artistImage(ctx, owner, providerName, t, filepath.Dir(filepath.Dir(full)))
 	}
 	return rel, nil
