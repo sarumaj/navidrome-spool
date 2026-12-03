@@ -20,6 +20,17 @@ func TestViewHelpers(t *testing.T) {
 		plainError("") != "" || plainError("something odd") != "The download failed." {
 		t.Error("plain errors")
 	}
+	for raw, want := range map[string]string{
+		`spotify token: Post "https://accounts.spotify.com/api/token": proxyconnect tcp: dial tcp 192.168.178.33:3128: connect: connection refused`: "The home connection did not answer; trying again later.",
+		`spotify token: 400 {"error":"invalid_grant","error_description":"Refresh token revoked"}`:                                                  "The account's connection expired: connect it again.",
+		"spotify playlist: 429 Too Many Requests": "The service asked to wait; trying again later.",
+		"deezer: something odd":                   "Reading the list failed; trying again later.",
+		"":                                        "",
+	} {
+		if got := plainListError(raw); got != want {
+			t.Errorf("%q: %q, want %q", raw, got, want)
+		}
+	}
 	if ago(time.Now().Add(-90*time.Minute)) != "1 h ago" || until(time.Now().Add(41*time.Minute)) != "in 41 min" {
 		t.Errorf("%q %q", ago(time.Now().Add(-90*time.Minute)), until(time.Now().Add(41*time.Minute)))
 	}
