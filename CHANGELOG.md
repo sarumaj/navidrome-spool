@@ -6,6 +6,13 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-03
+
+### Added
+
+- lyrics in the file's LYRICS tag too, for Navidrome's web player
+- albums Navidrome shows apart, for an admin to merge
+
 ## 0.4.0 - 2026-12-01
 
 ### Added
