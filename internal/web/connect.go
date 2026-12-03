@@ -4,6 +4,7 @@ package web
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"path"
 	"slices"
@@ -66,7 +67,6 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if !s.agreed(w, r) {
 		return
 	}
-	person := personOf(r)
 	r.Body = http.MaxBytesReader(w, r.Body, files.MaxSize+1<<20)
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -74,7 +74,14 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = file.Close() }()
-	title, tracks, err := files.Parse(header.Filename, file)
+	s.keepFile(w, r, header.Filename, file, "uploaded")
+}
+
+// keepFile reads a playlist file (its name tells the format), keeps it as the person's, named by
+// the form's name, else its own title, else the file's name, and picks it.
+func (s *Server) keepFile(w http.ResponseWriter, r *http.Request, filename string, file io.Reader, how string) {
+	person := personOf(r)
+	title, tracks, err := files.Parse(filename, file)
 	if err != nil {
 		s.fail(w, r, http.StatusBadRequest, "The file could not be read: "+err.Error())
 		return
@@ -84,7 +91,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		name = title
 	}
 	if name == "" {
-		name = strings.TrimSuffix(path.Base(header.Filename), path.Ext(header.Filename))
+		name = strings.TrimSuffix(path.Base(filename), path.Ext(filename))
 	}
 	if len(name) > 200 {
 		name = name[:200]
@@ -103,7 +110,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "The file could not be picked.")
 		return
 	}
-	s.Log.Info("uploaded", "person", person.Name, "songs", len(tracks))
+	s.Log.Info(how, "person", person.Name, "songs", len(tracks))
 	s.Engine.RequestSync(person.Name)
 	s.back(w, r, "/", "uploaded")
 }

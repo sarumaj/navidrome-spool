@@ -24,6 +24,7 @@ import (
 	"git.ciepiela.org/dawid/navidrome-spool/internal/engine"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/metadata"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/navidrome"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/nextcloud"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/deezer"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider/files"
@@ -198,7 +199,11 @@ func serve(ctx context.Context, path, secretText string, log *slog.Logger) error
 	if err != nil {
 		return err
 	}
-	server := &web.Server{Config: c, Store: db, Box: box, Providers: ps, Engine: eng, Unix: unix, Log: log}
+	nc, err := nextcloudClient(c)
+	if err != nil {
+		return err
+	}
+	server := &web.Server{Config: c, Store: db, Box: box, Providers: ps, Engine: eng, Nextcloud: nc, Unix: unix, Log: log}
 	handler, err := server.Handler()
 	if err != nil {
 		return err
@@ -228,4 +233,17 @@ func serve(ctx context.Context, path, secretText string, log *slog.Logger) error
 		return err
 	}
 	return nil
+}
+
+// nextcloudClient is the uploads' Nextcloud folder (providers.files.nextcloud), or nil.
+func nextcloudClient(c *config.Config) (*nextcloud.Client, error) {
+	if c.Providers.Files == nil || c.Providers.Files.Nextcloud == nil {
+		return nil, nil //nolint:nilnil // none set up
+	}
+	nc := c.Providers.Files.Nextcloud
+	password, err := nc.Password()
+	if err != nil {
+		return nil, fmt.Errorf("nextcloud password: %w", err)
+	}
+	return nextcloud.New(nc.URL, nc.User, password, nc.Folder, &http.Client{Timeout: 30 * time.Second})
 }

@@ -149,9 +149,27 @@ type Providers struct {
 }
 
 // Files are the playlist files people upload; Watch is a folder read at every sync, a folder
-// per person inside (<watch>/<name>/), where an admin may put their files.
+// per person inside (<watch>/<name>/), where an admin may put their files; Nextcloud is a
+// Nextcloud folder people pick files from, besides their device.
 type Files struct {
-	Watch string `yaml:"watch"`
+	Watch     string     `yaml:"watch"`
+	Nextcloud *Nextcloud `yaml:"nextcloud"`
+}
+
+// Nextcloud is a folder of a Nextcloud account (URL is the server, http(s)://host[/path]; User
+// the account; Folder the folder in its files, e.g. one shared with the people), which the
+// upload page lists: its playlist files and folders. The account's password (an app password)
+// is read from PasswordFile, else from SPOOL_NEXTCLOUD_PASSWORD.
+type Nextcloud struct {
+	URL          string `yaml:"url"`
+	User         string `yaml:"user"`
+	Folder       string `yaml:"folder"`
+	PasswordFile string `yaml:"password_file"`
+}
+
+// Password is the Nextcloud account's.
+func (n *Nextcloud) Password() (string, error) {
+	return Secret(n.PasswordFile, "SPOOL_NEXTCLOUD_PASSWORD")
 }
 
 // Empty is a provider that needs no settings: present ({}) turns it on.
@@ -338,6 +356,14 @@ func Parse(data []byte) (*Config, error) {
 	return c, c.check()
 }
 
+// nextcloud is the Nextcloud folder of the uploads, or nil.
+func (c *Config) nextcloud() *Nextcloud {
+	if c.Providers.Files == nil {
+		return nil
+	}
+	return c.Providers.Files.Nextcloud
+}
+
 func (c *Config) check() error {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
@@ -400,6 +426,14 @@ func (c *Config) check() error {
 	case 160, 192, 256:
 	default:
 		add("audio.bitrate must be 160, 192 or 256")
+	}
+	if nc := c.nextcloud(); nc != nil {
+		if u, err := url.Parse(nc.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			add("providers.files.nextcloud.url must be an http(s) address")
+		}
+		if nc.User == "" || strings.Trim(nc.Folder, "/") == "" {
+			add("providers.files.nextcloud needs user and folder")
+		}
 	}
 	if c.Providers.Files != nil && c.Providers.Files.Watch != "" && !filepath.IsAbs(c.Providers.Files.Watch) {
 		add("providers.files.watch must be an absolute folder")

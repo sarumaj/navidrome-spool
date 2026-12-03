@@ -193,7 +193,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	overall := liveList{Done: all[store.Done], Waiting: all[store.Waiting], Review: all[store.Review], Failed: all[store.Failed]}
 	overall.Wanted = overall.Done + overall.Waiting + overall.Review + overall.Failed + all[store.Skipped]
 	s.page(w, r, http.StatusOK, "home.html", "Library", "library", map[string]any{
-		"Agreed": agreed, "Overall": overall,
+		"Agreed": agreed, "Overall": overall, "Nextcloud": s.Nextcloud != nil,
 		"Providers": views, "Stats": st, "Fetching": s.fetching(r), "ProxyUp": s.Engine.ProxyUp.Load(),
 		"LastSync": s.Engine.LastSync(person.Name), "ETA": duration(time.Duration(st.InLine) * s.Engine.Pace()),
 		"Favourites": store.Favourites,

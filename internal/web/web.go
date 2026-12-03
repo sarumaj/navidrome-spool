@@ -23,6 +23,7 @@ import (
 
 	"git.ciepiela.org/dawid/navidrome-spool/internal/config"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/engine"
+	"git.ciepiela.org/dawid/navidrome-spool/internal/nextcloud"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/provider"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/secret"
 	"git.ciepiela.org/dawid/navidrome-spool/internal/store"
@@ -80,6 +81,9 @@ type Server struct {
 	Box       *secret.Box
 	Providers map[string]provider.Provider
 	Engine    *engine.Engine
+	// Nextcloud is the folder people pick playlist files from (providers.files.nextcloud); nil:
+	// none.
+	Nextcloud *nextcloud.Client
 	// Unix is true when the server listens on a Unix socket (the "unix" trusted source).
 	Unix    bool
 	Log     *slog.Logger
@@ -116,6 +120,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /history/{provider}/{list}/{id}", s.exportSnapshot)
 	mux.HandleFunc("POST /history/{provider}/{list}/{id}/restore", s.restoreSnapshot)
 	mux.HandleFunc("POST /files", s.upload)
+	mux.HandleFunc("GET /nextcloud", s.nextcloudPage)
+	mux.HandleFunc("POST /nextcloud/take", s.nextcloudTake)
 	mux.HandleFunc("POST /files/{id}/delete", s.deleteUpload)
 	mux.HandleFunc("GET /connect/{provider}/callback", s.callback)
 	mux.HandleFunc("POST /connect/{provider}/remove", s.remove)

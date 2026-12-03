@@ -47,6 +47,9 @@ in step. Songs no upload fits well enough wait on the *Queue* page for the perso
   cover) and move into its folder; folders left without songs go to the trash.
 - Songs filed once for everyone, or a copy in each person's library (`library.shared: false`).
 - A watched folder for playlist files an admin puts there.
+- A Nextcloud folder people pick playlist files from, besides uploading them from their device
+  (`providers.files.nextcloud`: an account's folder shared with them, read over WebDAV; the file
+  stays there).
 - One static Go binary; yt-dlp and ffmpeg do the downloading and encoding.
 
 ## Responsibility
