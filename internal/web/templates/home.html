@@ -77,6 +77,7 @@
       <button {{if not $.Agreed}}disabled{{end}}>Upload</button>
       <p id="file-hint" class="hint muted small">Exportify's CSV (exportify.app: also Spotify playlists you only follow), JSPF, XSPF or M3U.</p>
     </form>
+    {{if $.Nextcloud}}<p class="spaced"><a class="button secondary small" href="/nextcloud">Pick from Nextcloud</a> <span class="muted small">a playlist file of the shared folder</span></p>{{end}}
   </details>
   {{range .Uploads}}<form id="remove-{{.ID}}" method="post" action="/files/{{.ID}}/delete" hidden></form>{{end}}
   {{end}}

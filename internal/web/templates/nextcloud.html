@@ -1,0 +1,23 @@
+{{template "head" .}}
+<div class="page-head">
+  <div><h1>Pick from Nextcloud</h1><p class="muted">The shared folder{{if .Path}} · {{.Path}}{{end}}: a playlist file to keep, as an upload</p></div>
+  <a class="button secondary" href="/">Back to the library</a>
+</div>
+<section class="panel" aria-label="Folders and files">
+  <ul class="file-list">
+    {{if .Path}}<li><a href="/nextcloud?path={{.Parent}}">↑ Up</a></li>{{end}}
+    {{range .Folders}}<li><a href="/nextcloud?path={{.Path}}">📁 {{.Name}}</a></li>{{end}}
+    {{range .Files}}<li>
+      <span>{{.Name}}</span>
+      <form method="post" action="/nextcloud/take" class="form-row">
+        <input type="hidden" name="path" value="{{.Path}}">
+        <label class="field">Name <input name="name" placeholder="the file's, if empty"></label>
+        <label class="switch"><input type="checkbox" name="favourites"> Favourites</label>
+        <button class="small" {{if not $.Agreed}}disabled{{end}}>Keep</button>
+      </form>
+    </li>{{end}}
+  </ul>
+  {{if and (not .Folders) (not .Files)}}<p class="muted">No playlist files here: put Exportify's CSV, JSPF, XSPF or M3U files into the shared folder in Nextcloud.</p>{{end}}
+</section>
+<p class="muted small">The file stays in Nextcloud; spool keeps its songs as it keeps an upload's.</p>
+{{template "foot"}}

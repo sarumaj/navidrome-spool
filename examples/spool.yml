@@ -23,8 +23,12 @@ providers:
   # Public profiles: each person gives their profile's link.
   deezer: {}
   # Uploaded playlist files need no settings: every person has them. A watched folder besides:
-  # <watch>/<name>/<playlist>.csv|.jspf|.xspf|.m3u, read at every sync.
-  files: { watch: /var/lib/navidrome-spool/import }
+  # <watch>/<name>/<playlist>.csv|.jspf|.xspf|.m3u, read at every sync. And a Nextcloud folder
+  # people pick files from (an account's folder shared with them; its password in
+  # SPOOL_NEXTCLOUD_PASSWORD or password_file).
+  files:
+    watch: /var/lib/navidrome-spool/import
+    nextcloud: { url: https://cloud.example.org, user: spool, folder: Playlists }
 # Navidrome as spool reaches it (http(s)://, or unix:/path of its socket); each person signs in
 # with their own account.
 navidrome: { url: http://navidrome:4533 }
