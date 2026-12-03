@@ -270,6 +270,11 @@ func (e *Engine) Run(ctx context.Context) {
 			e.log().Warn("adopt", "person", p.Name, "error", err)
 		}
 	}
+	if n, err := e.EmbedLyrics(ctx); err != nil {
+		e.log().Warn("lyrics into the files", "retagged", n, "error", err)
+	} else if n > 0 {
+		e.log().Info("lyrics into the files", "retagged", n)
+	}
 	go e.scheduler(ctx)
 	go e.reconciler(ctx)
 	e.worker(ctx)
