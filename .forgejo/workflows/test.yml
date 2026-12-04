@@ -131,5 +131,5 @@ jobs:
       # Every Mermaid diagram parses (mermaid.parse in jsdom: the CLI would need Chromium).
       - name: Mermaid
         run: |
-          npm install --no-save --no-audit --no-fund mermaid@12.4.0 jsdom@31.0.1 >/dev/null
+          npm install --no-save --no-audit --no-fund mermaid@12.4.1 jsdom@31.0.1 >/dev/null
           node scripts/check-mermaid.mjs $(git ls-files '*.md')
