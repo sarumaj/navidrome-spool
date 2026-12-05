@@ -11,6 +11,8 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /navidrome-spool ./cmd/navidrome-spool
 
 FROM docker.io/library/python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+# apt without a terminal: no debconf front end to try first (a build argument, not in the image).
+ARG DEBIAN_FRONTEND=noninteractive
 # renovate: datasource=github-releases depName=yt-dlp/yt-dlp versioning=loose
 ARG YTDLP_VERSION=2026.11.23
 ARG YTDLP_SHA256=e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256
