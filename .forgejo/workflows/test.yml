@@ -114,7 +114,7 @@ jobs:
 
   docs:
     runs-on: docker
-    container: docker.io/library/node:24.22.3-trixie@sha256:770709aad57b8fdddbad76e76ce88139b9f8411eff7339bb0d923558498550b4
+    container: docker.io/library/node:24.23.0-trixie@sha256:7d914ef53d195fe50cf52f47cf5c3db456b81979a83ebee005f89c88ec2a63e6
     timeout-minutes: 10
     steps:
       - name: Check out
@@ -126,7 +126,7 @@ jobs:
 
       # The spelling, with the project's words (cspell.json).
       - name: cspell
-        run: npx --yes cspell@10.6.0 --no-progress "**/*.md"
+        run: npx --yes cspell@10.7.0 --no-progress "**/*.md"
 
       # Every Mermaid diagram parses (mermaid.parse in jsdom: the CLI would need Chromium).
       - name: Mermaid
