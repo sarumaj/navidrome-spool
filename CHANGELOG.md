@@ -6,6 +6,12 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-07
+
+### Fixed
+
+- **docker:** apt without a terminal in the image build
+
 ## 0.6.0 - 2026-12-03
 
 ### Added
