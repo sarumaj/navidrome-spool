@@ -6,6 +6,12 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.6.2 - 2026-12-07
+
+### Dependencies
+
+- update module go.yaml.in/yaml/v3 to v4
+
 ## 0.6.1 - 2026-12-07
 
 ### Fixed
