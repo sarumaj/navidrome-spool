@@ -71,28 +71,35 @@ func TestTheLyricsBesideASongGoIntoItAndItsCopies(t *testing.T) {
 	// Two songs filed before spool tagged lyrics, one with lyrics, and Ben's hard link of it.
 	rel := "Artist/Album/01 One.opus"
 	annas, bens := filepath.Join(v.anna.Library, rel), filepath.Join(ben.Library, rel)
-	for path, lrc := range map[string]string{annas: synced + "\n", filepath.Join(v.anna.Library, "Artist/Album/02 Two.opus"): ""} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+	var annaID int64
+	for _, entry := range []struct{ path, lrc string }{
+		{annas, synced + "\n"},
+		{filepath.Join(v.anna.Library, "Artist/Album/02 Two.opus"), ""},
+	} {
+		if err := os.MkdirAll(filepath.Dir(entry.path), 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, audio, 0o600); err != nil {
+		if err := os.WriteFile(entry.path, audio, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if lrc != "" {
-			_ = os.WriteFile(strings.TrimSuffix(path, ".opus")+".lrc", []byte(lrc), 0o600)
+		if entry.lrc != "" {
+			_ = os.WriteFile(strings.TrimSuffix(entry.path, ".opus")+".lrc", []byte(entry.lrc), 0o600)
 		}
-		name := strings.TrimSuffix(filepath.Base(path), ".opus")
-		if _, err := v.e.Store.AddKnown(ctx, "spotify", provider.Track{ID: name, Title: name, Artists: []string{"Artist"}},
-			"anna", filepath.Join("Artist/Album", filepath.Base(path))); err != nil {
+		name := strings.TrimSuffix(filepath.Base(entry.path), ".opus")
+		id, err := v.e.Store.AddKnown(ctx, "spotify", provider.Track{ID: name, Title: name, Artists: []string{"Artist"}},
+			"anna", filepath.Join("Artist/Album", filepath.Base(entry.path)))
+		if err != nil {
 			t.Fatal(err)
+		}
+		if entry.path == annas {
+			annaID = id
 		}
 	}
 	_ = os.MkdirAll(filepath.Dir(bens), 0o750)
 	if err := os.Link(annas, bens); err != nil {
 		t.Fatal(err)
 	}
-	songs, _ := v.e.Store.DoneSongs(ctx)
-	if err := v.e.Store.SaveCopy(ctx, store.Copy{Song: songs[0].ID, Person: "ben", Path: rel}); err != nil {
+	if err := v.e.Store.SaveCopy(ctx, store.Copy{Song: annaID, Person: "ben", Path: rel}); err != nil {
 		t.Fatal(err)
 	}
 
