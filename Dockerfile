@@ -2,7 +2,7 @@
 # YouTube's JavaScript challenges and ffmpeg for yt-dlp's audio extraction. Every download is
 # pinned and checked against its published checksum; Renovate raises the pins.
 
-FROM docker.io/library/golang:1.27.5-trixie@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001 AS build
+FROM docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -10,7 +10,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /navidrome-spool ./cmd/navidrome-spool
 
-FROM docker.io/library/python:3.15.3-slim-trixie@sha256:3d798c82cc312c95993cb79b1b22b02c838fc5fa6f43beb5cffe75d067cadc4e
+FROM docker.io/library/python:3.15.3-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 # apt without a terminal: no debconf front end to try first (a build argument, not in the image).
 ARG DEBIAN_FRONTEND=noninteractive
 # renovate: datasource=github-releases depName=yt-dlp/yt-dlp versioning=loose
