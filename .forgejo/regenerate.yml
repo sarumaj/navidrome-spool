@@ -10,5 +10,5 @@ jobs:
         paths: Dockerfile
         message: "chore(deps): the Dockerfile's checksums for the new versions"
         when:
-          - Dockerfile "YTDLP_VERSION"
-          - Dockerfile "DENO_VERSION"
+          - Dockerfile ARG YTDLP_VERSION=
+          - Dockerfile ARG DENO_VERSION=
