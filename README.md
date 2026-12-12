@@ -52,6 +52,28 @@ in step. Songs no upload fits well enough wait on the *Queue* page for the perso
   stays there).
 - One static Go binary; yt-dlp and ffmpeg do the downloading and encoding.
 
+## Screenshots
+
+With demo data (`go test -tags demo -run TestDemo ./internal/web` serves it on port 8080).
+
+The library: what is in Navidrome and what is still to come, the song being fetched, and the
+lists of each connected account with a switch to keep them.
+
+![The library page: counts, the song being downloaded, and Spotify playlists to keep](docs/screenshots/library.png)
+
+The same page in the dark look, which spool shows unless the system asks for a light one.
+
+![The library page in the dark look](docs/screenshots/library-dark.png)
+
+A kept playlist, each song with where it stands.
+
+![A playlist's songs, each marked in Navidrome, to fetch, needs your choice or a local file](docs/screenshots/playlist.png)
+
+The queue: a song no upload fitted well enough, with the candidates to listen to and take, and
+the songs in line.
+
+![The queue: a song waiting for a choice between two uploads, and the songs in line](docs/screenshots/queue.png)
+
 ## Responsibility
 
 navidrome-spool reads metadata from streaming services and fetches audio from public sources
