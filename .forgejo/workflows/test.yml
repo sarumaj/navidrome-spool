@@ -47,7 +47,7 @@ jobs:
         run: go vet ./...
 
       - name: golangci-lint
-        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --timeout 10m
+        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run --timeout 10m
 
       # As JSON with the coverage, for the report below, which also prints the failed
       # tests' output.
@@ -70,7 +70,7 @@ jobs:
 
       # Known vulnerabilities reachable from the code (call analysis).
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
       # The known vulnerabilities of go.sum as a comment; the job does not fail for them.
       - name: Dependency scan
@@ -114,7 +114,7 @@ jobs:
 
   docs:
     runs-on: docker
-    container: docker.io/library/node:26.14.0-trixie@sha256:7cac8c49096be811e6fd4b965ace0998580f863837b09ad882cc236c461ac48a
+    container: docker.io/library/node:26.15.0-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff
     timeout-minutes: 10
     steps:
       - name: Check out
@@ -131,5 +131,5 @@ jobs:
       # Every Mermaid diagram parses (mermaid.parse in jsdom: the CLI would need Chromium).
       - name: Mermaid
         run: |
-          npm install --no-save --no-audit --no-fund mermaid@12.4.1 jsdom@31.0.1 >/dev/null
+          npm install --no-save --no-audit --no-fund mermaid@12.4.1 jsdom@31.2.0 >/dev/null
           node scripts/check-mermaid.mjs $(git ls-files '*.md')
