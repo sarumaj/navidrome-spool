@@ -6,6 +6,13 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.6.3 - 2026-12-14
+
+### Dependencies
+
+- update dependency denoland/deno to v2.9.9
+- update all patch dependencies
+
 ## 0.6.2 - 2026-12-07
 
 ### Dependencies
