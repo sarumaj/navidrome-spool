@@ -15,7 +15,7 @@ FROM docker.io/library/python:3.15.3-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643
 ARG DEBIAN_FRONTEND=noninteractive
 # renovate: datasource=github-releases depName=yt-dlp/yt-dlp versioning=loose
 ARG YTDLP_VERSION=2026.12.06
-ARG YTDLP_SHA256=e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256
+ARG YTDLP_SHA256=72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d
 # renovate: datasource=github-releases depName=denoland/deno
 ARG DENO_VERSION=v2.9.9
 ARG DENO_AMD64_SHA256=96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909
