@@ -14,7 +14,7 @@ FROM docker.io/library/python:3.15.3-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643
 # apt without a terminal: no debconf front end to try first (a build argument, not in the image).
 ARG DEBIAN_FRONTEND=noninteractive
 # renovate: datasource=github-releases depName=yt-dlp/yt-dlp versioning=loose
-ARG YTDLP_VERSION=2026.12.06
+ARG YTDLP_VERSION=2026.12.12
 ARG YTDLP_SHA256=72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d
 # renovate: datasource=github-releases depName=denoland/deno
 ARG DENO_VERSION=v2.9.9
