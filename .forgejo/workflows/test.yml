@@ -64,9 +64,17 @@ jobs:
           go-test-json: /tmp/go-test.json
           coverage: /tmp/cover.out
 
-      # The Dockerfile's checksums are those the projects publish for its versions.
+      # The Dockerfile's checksums are those the projects publish for its versions; on Renovate's
+      # branches the regenerate bot (bots/regenerate, set up in HomeLab) commits them.
+      # Such a check runs in dawid/ci-actions' regenerate-wait: when it fails on Renovate's
+      # commit and the bot makes those files on that branch (.forgejo/regenerate.yml), the
+      # step passes and the commit's pending status regenerate-wait keeps Renovate from
+      # merging it until the bot's commit comes. Anywhere else it fails as the check did.
       - name: Checksums
-        run: scripts/update-checksums.sh --check
+        uses: https://git.ciepiela.org/dawid/ci-actions/regenerate-wait@main
+        with:
+          run: scripts/update-checksums.sh --check
+          paths: Dockerfile
 
       # Known vulnerabilities reachable from the code (call analysis).
       - name: govulncheck
