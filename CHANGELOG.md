@@ -6,6 +6,13 @@ Unreleased section.
 
 ## Unreleased
 
+## 0.6.4 - 2026-12-21
+
+### Dependencies
+
+- update dependency yt-dlp/yt-dlp to v2026.12.12
+- update all non-major dependencies
+
 ## 0.6.3 - 2026-12-14
 
 ### Dependencies
