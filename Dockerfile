@@ -17,7 +17,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 ARG YTDLP_VERSION=2026.12.12
 ARG YTDLP_SHA256=64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf
 # renovate: datasource=github-releases depName=denoland/deno
-ARG DENO_VERSION=v2.9.9
+ARG DENO_VERSION=v2.9.10
 ARG DENO_AMD64_SHA256=96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909
 ARG DENO_ARM64_SHA256=038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1
 COPY docker/requirements.txt /tmp/requirements.txt
