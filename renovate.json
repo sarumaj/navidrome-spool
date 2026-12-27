@@ -28,5 +28,19 @@
       ],
       "datasourceTemplate": "npm"
     }
-  ]
+  ],
+  "pip-compile": {
+    "description": "docker/requirements.txt is compiled from docker/requirements.in (AGENTS.md): Renovate updates the .in file and compiles again with pip-compile, so that a package's dependencies move with it. With Python 3.15, the image's, and the pip-tools of CI's requirements job",
+    "managerFilePatterns": [
+      "/^docker/requirements\\.txt$/"
+    ]
+  },
+  "pip_requirements": {
+    "description": "Not on the compiled docker/requirements.txt, which pip-compile writes (above)",
+    "enabled": false
+  },
+  "constraints": {
+    "python": "==3.15.*",
+    "pipTools": "==7.7.0"
+  }
 }

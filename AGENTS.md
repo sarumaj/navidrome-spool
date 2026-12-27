@@ -30,6 +30,8 @@ Subsonic API. One Go binary.
   queue and review, `/metrics`.
 - `Dockerfile`: the image; `scripts/update-checksums.sh` keeps its pinned checksums, run on
   Renovate's branches by the regenerate bot (`.forgejo/regenerate.yml`).
+- `docker/requirements.in`: yt-dlp's Python libraries the image installs; `requirements.txt`
+  beside it is compiled from it (below).
 - `examples/`: configuration.
 - `scripts/`: the release build (`dist.sh`, `publish.sh`) and CI's Mermaid check.
 
@@ -61,6 +63,20 @@ go test -race ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 npx --yes markdownlint-cli2@0.24.2 "**/*.md"
 npx --yes cspell@10.6.0 --no-progress "**/*.md"
+```
+
+yt-dlp's Python libraries: `docker/requirements.in` names them, `docker/requirements.txt` is
+compiled from it by pip-tools' `pip-compile` (each package, theirs too, pinned with its hashes;
+the image installs it with `--require-hashes --no-deps`). To add or update one, edit the `.in`
+file and compile again with the image's Python (3.15) and the pip-tools the `requirements` job
+of `test.yml` pins; CI fails when the two files disagree. pip-compile keeps the pinned versions;
+`--upgrade-package <name>` raises one. Renovate does the same (its `pip-compile` manager).
+
+```sh
+cd docker && python3.15 -m venv /tmp/pip-tools
+/tmp/pip-tools/bin/pip install pip==26.3 pip-tools==7.7.0
+/tmp/pip-tools/bin/pip-compile --generate-hashes --strip-extras --allow-unsafe \
+  --output-file=requirements.txt requirements.in
 ```
 
 The tests start `httptest` servers on loopback; where a sandbox refuses loopback connections,
