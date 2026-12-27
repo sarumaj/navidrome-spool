@@ -1,0 +1,10 @@
+# yt-dlp's optional libraries the image installs (its "default" extra without the curl
+# backend): Brotli and certifi for HTTP, mutagen for embedding, pycryptodomex and websockets for
+# some sites, requests for its HTTP handler. requirements.txt is compiled from this file by
+# pip-compile (pip-tools, AGENTS.md), with them and theirs pinned and hashed.
+brotli
+certifi
+mutagen
+pycryptodomex
+websockets
+requests

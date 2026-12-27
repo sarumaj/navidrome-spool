@@ -1,6 +1,7 @@
 # navidrome-spool's image: the static binary, yt-dlp (its zipapp, run by Python), deno for
 # YouTube's JavaScript challenges and ffmpeg for yt-dlp's audio extraction. Every download is
-# pinned and checked against its published checksum; Renovate raises the pins.
+# pinned and checked against its published checksum (yt-dlp's Python libraries by the hashes in
+# docker/requirements.txt, compiled by pip-compile); Renovate raises the pins.
 
 FROM docker.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 ARG VERSION=dev
@@ -25,7 +26,7 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ffmpeg ca-certificates curl unzip; \
     rm -rf /var/lib/apt/lists/*; \
-    pip install --no-cache-dir --root-user-action=ignore -r /tmp/requirements.txt; \
+    pip install --no-cache-dir --root-user-action=ignore --require-hashes --no-deps -r /tmp/requirements.txt; \
     rm /tmp/requirements.txt; \
     curl -fsSL -o /usr/local/bin/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp"; \
     echo "${YTDLP_SHA256}  /usr/local/bin/yt-dlp" | sha256sum -c -; \

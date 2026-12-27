@@ -96,6 +96,31 @@ jobs:
           /tmp/navidrome-spool_*_linux_amd64/navidrome-spool version
           if ldd /tmp/navidrome-spool_*_linux_amd64/navidrome-spool; then echo "::error::not static"; exit 1; fi
 
+  # docker/requirements.txt is pip-compile's output from docker/requirements.in (AGENTS.md),
+  # in the image's Python: compiled again, by the same pip-tools, it must not change. pip-compile
+  # keeps the pins of the existing file, so this fails only where the two files disagree.
+  requirements:
+    runs-on: docker
+    container: docker.io/library/python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        run: |
+          apt-get update -qq && apt-get install -y -qq git >/dev/null
+          git init -q . && git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          auth=$(printf 'ci:%s' "${{ github.token }}" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: docker/requirements.txt is up to date
+        working-directory: docker
+        run: |
+          python -m venv /tmp/pip-tools
+          /tmp/pip-tools/bin/pip install -q pip==26.3 pip-tools==7.7.0
+          /tmp/pip-tools/bin/pip-compile -q --generate-hashes --strip-extras --allow-unsafe \
+            --output-file=requirements.txt requirements.in
+          git diff --exit-code requirements.txt
+
   # The image, built in the rootless Docker of ubuntu-latest (the owner's runner; docker jobs
   # have no Docker), and each of its tools started once.
   image:
