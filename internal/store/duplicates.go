@@ -24,9 +24,9 @@ func (s *Store) DoneSongs(ctx context.Context) ([]Song, error) {
 	return out, rows.Err()
 }
 
-// WantCounts says how many list entries want each song.
+// WantCounts says how many entries of kept lists want each song.
 func (s *Store) WantCounts(ctx context.Context) (map[int64]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT song, COUNT(*) FROM wants GROUP BY song`)
+	rows, err := s.db.QueryContext(ctx, `SELECT song, COUNT(*) FROM wants JOIN picks USING (person, provider, list) GROUP BY song`)
 	if err != nil {
 		return nil, err
 	}

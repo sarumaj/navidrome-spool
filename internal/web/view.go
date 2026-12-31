@@ -5,8 +5,11 @@ package web
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+
+	"git.ciepiela.org/dawid/navidrome-spool/internal/engine"
 )
 
 // ago says how long ago a time was, for people ("3 min ago", "yesterday").
@@ -58,6 +61,41 @@ func duration(d time.Duration) string {
 	}
 }
 
+// clock says when, as a time of day ("21:40"), with the day when it is not today.
+func clock(t time.Time) string {
+	t = t.Local()
+	if y, m, d := t.Date(); y == time.Now().Year() && m == time.Now().Month() && d == time.Now().Day() {
+		return t.Format("15:04")
+	}
+	return t.Format("2 Jan 15:04")
+}
+
+// activityText says what the worker does now, for the queue page. title is the song being
+// fetched, "" when the person may not see it (another person's).
+func activityText(a engine.Activity, title string) string {
+	switch a.State {
+	case engine.Fetching:
+		if title == "" {
+			return "Fetching a song of someone else's lists."
+		}
+		return "Fetching “" + title + "”."
+	case engine.Pausing:
+		if a.Chunk {
+			return "Pausing until " + clock(a.Until) + " after a run of songs: a longer rest now and then keeps YouTube from blocking the home connection."
+		}
+		return "Pausing until " + clock(a.Until) + " between two songs, so that YouTube does not block the home connection."
+	case engine.Offline:
+		return "Waiting for the home connection, which does not answer; no song fails for it."
+	case engine.Idle:
+		if !a.Until.IsZero() {
+			return "Idle: nothing is due now. The next try is at " + clock(a.Until) + "."
+		}
+		return "Idle: nothing is due now."
+	default:
+		return "Starting: spool looks over the libraries first."
+	}
+}
+
 // youtubeThumb is a YouTube upload's small picture, for a candidate's address; "" for others.
 func youtubeThumb(address string) string {
 	u, err := url.Parse(address)
@@ -74,7 +112,6 @@ func youtubeThumb(address string) string {
 	return "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg"
 }
 
-// plainError turns a fetch's error into words for people; the original stays in a details box.
 // plainListError says in plain words why reading a list (a playlist, the favourites) failed,
 // for its card; the raw error stays under its details.
 func plainListError(e string) string {
@@ -96,8 +133,15 @@ func plainListError(e string) string {
 	}
 }
 
+// confirmation is the error of a song that waits for a person's confirmation (engine.Fetch).
+var confirmation = regexp.MustCompile(`^waiting for (.+)'s confirmation on the library page$`)
+
+// plainError turns a fetch's error into words for people; the original stays in a details box.
 func plainError(e string) string {
 	l := strings.ToLower(e)
+	if m := confirmation.FindStringSubmatch(e); m != nil {
+		return "Waiting for " + m[1] + " to confirm, on the library page, that they may keep copies of this music; nothing is fetched before."
+	}
 	switch {
 	case e == "":
 		return ""

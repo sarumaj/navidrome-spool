@@ -72,6 +72,7 @@ async function refresh() {
   setText(document, '[data-s="eta"]', s.eta);
   const etaWrap = document.querySelector('[data-s="eta-wrap"]');
   if (etaWrap) etaWrap.hidden = !st.InLine;
+  if (s.activity) setText(document, "[data-live-activity]", s.activity);
   const proxy = document.querySelector("[data-live-proxy]");
   if (proxy) proxy.hidden = s.proxyUp;
   const overall = document.querySelector(".overall");

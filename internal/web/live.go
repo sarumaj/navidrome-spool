@@ -63,7 +63,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	overall := liveList{Done: all[store.Done], Waiting: all[store.Waiting], Review: all[store.Review], Failed: all[store.Failed]}
 	overall.Wanted = overall.Done + overall.Waiting + overall.Review + overall.Failed + all[store.Skipped]
 	body := map[string]any{
-		"stats": st, "lists": lists, "overall": overall, "proxyUp": s.Engine.ProxyUp.Load(),
+		"stats": st, "lists": lists, "overall": overall, "proxyUp": s.Engine.ProxyUp.Load(), "activity": s.activity(r),
 		"eta": duration(time.Duration(st.InLine) * s.Engine.Pace()),
 		// Changes when the queue page would show other songs: it reloads then.
 		"queueKey": st.key(),

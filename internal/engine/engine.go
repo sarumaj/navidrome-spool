@@ -68,8 +68,75 @@ type Engine struct {
 	dirty   map[string]bool      // persons whose Navidrome needs a look
 	locks   map[string]*sync.Mutex
 	current *Current
+	// activity is what the worker does when it fetches nothing (Activity).
+	activity Activity
+	// noted are the reasons for skipping already logged (logOnce), so a skip is logged once.
+	noted map[string]bool
 	// heads are the files' album tags as last read (albums.go), by path.
 	heads map[string]head
+}
+
+// The worker's states, for Activity.
+const (
+	Starting = "starting" // looking over the libraries before the first song
+	Fetching = "fetching" // a song (Fetching says which)
+	Pausing  = "pausing"  // between songs, or after a chunk of them
+	Idle     = "idle"     // nothing is due
+	Offline  = "offline"  // the home connection does not answer
+)
+
+// Activity is what the worker does now, for the queue page.
+type Activity struct {
+	State string
+	Until time.Time // Pausing: when the pause ends; Idle: the next try, if one waits
+	Chunk bool      // Pausing after a chunk of songs, not just one
+}
+
+// Activity says what the worker does now. It waits for the home connection only while it
+// has a song to fetch: with nothing due, it is idle, whatever the proxy's last answer was.
+func (e *Engine) Activity() Activity {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.current != nil {
+		if !e.ProxyUp.Load() {
+			return Activity{State: Offline}
+		}
+		return Activity{State: Fetching}
+	}
+	switch {
+	case e.activity.State == "":
+		return Activity{State: Starting}
+	case e.activity.State == Pausing && !e.now().Before(e.activity.Until):
+		return Activity{State: Idle} // the pause is over; the worker looks at the queue
+	}
+	return e.activity
+}
+
+func (e *Engine) setActivity(a Activity) {
+	e.mu.Lock()
+	e.activity = a
+	e.mu.Unlock()
+}
+
+// logOnce logs a skip the first time its key is seen, so the worker does not repeat it every
+// round; forget lets it be logged again once things changed.
+func (e *Engine) logOnce(key, msg string, args ...any) {
+	e.mu.Lock()
+	if e.noted == nil {
+		e.noted = map[string]bool{}
+	}
+	seen := e.noted[key]
+	e.noted[key] = true
+	e.mu.Unlock()
+	if !seen {
+		e.log().Info(msg, args...)
+	}
+}
+
+func (e *Engine) forget(key string) {
+	e.mu.Lock()
+	delete(e.noted, key)
+	e.mu.Unlock()
 }
 
 // Current is the song the worker fetches now.
@@ -265,6 +332,7 @@ func (e *Engine) SignInLost(ctx context.Context, person, name string, err error)
 // Run syncs everyone every interval (and when asked), fetches the queue's songs and keeps
 // Navidrome up to date, until ctx ends.
 func (e *Engine) Run(ctx context.Context) {
+	e.pruneWants(ctx)
 	for _, p := range e.Config.People {
 		if err := e.Adopt(ctx, p); err != nil {
 			e.log().Warn("adopt", "person", p.Name, "error", err)
@@ -372,6 +440,7 @@ func (e *Engine) SyncPerson(ctx context.Context, person config.Person) error {
 			firstErr = errors.Join(firstErr, fmt.Errorf("%s: %w", name, err))
 		}
 	}
+	e.pruneWants(ctx)
 	e.Wake()
 	if err := e.copyWanted(ctx, person); err != nil {
 		firstErr = errors.Join(firstErr, err)
@@ -381,6 +450,21 @@ func (e *Engine) SyncPerson(ctx context.Context, person config.Person) error {
 		e.markDirty(person.Name)
 	}
 	return firstErr
+}
+
+// pruneWants removes the wants no kept list of a configured person has any more, so that
+// their songs leave the queue (the songs and their files stay).
+func (e *Engine) pruneWants(ctx context.Context) {
+	people := make([]string, 0, len(e.Config.People))
+	for _, p := range e.Config.People {
+		people = append(people, p.Name)
+	}
+	n, err := e.Store.PruneWants(ctx, people)
+	if err != nil {
+		e.log().Warn("prune wants", "error", err)
+	} else if n > 0 {
+		e.log().Info("songs of lists no longer kept leave the queue", "entries", n)
+	}
 }
 
 func (e *Engine) syncProvider(ctx context.Context, person config.Person, name string, picks []store.Pick) error {
