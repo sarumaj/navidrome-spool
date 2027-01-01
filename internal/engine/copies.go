@@ -194,11 +194,18 @@ func (e *Engine) ScanWatched(ctx context.Context, person config.Person) error {
 		}
 		errs = errors.Join(errs, err)
 	}
+	removed := false
 	for name, id := range known {
 		if !seen[name] {
+			removed = true
 			errs = errors.Join(errs, e.Store.DeleteUpload(ctx, person.Name, id),
 				e.Store.RemovePick(ctx, person.Name, "files", strconv.FormatInt(id, 10)))
 		}
+	}
+	if removed {
+		// The last favourites file gone, the files' favourites go with it (a favourites file's
+		// pick is the provider's favourites, not its own id).
+		errs = errors.Join(errs, e.Store.DropFilesFavourites(ctx, person.Name))
 	}
 	return errs
 }

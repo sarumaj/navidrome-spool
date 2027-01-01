@@ -8,6 +8,9 @@ Unreleased section.
 
 ## Unreleased
 
+- On start and after each sync, spool drops what lists no longer kept still asked for (left
+  by an older version): their songs leave the queue, their files stay in the library.
+
 ## 0.6.5 - 2026-12-28
 
 ### Dependencies

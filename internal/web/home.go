@@ -63,6 +63,16 @@ func (s *Server) fetching(r *http.Request) *engine.Current {
 	return c
 }
 
+// activity says what the worker does, in words, without the title of a song the person's
+// lists do not want.
+func (s *Server) activity(r *http.Request) string {
+	title := ""
+	if c := s.fetching(r); c != nil {
+		title = c.Song.Track.Title
+	}
+	return activityText(s.Engine.Activity(), title)
+}
+
 func (s *Server) stats(r *http.Request, person string) stats {
 	counts, _ := s.Store.Counts(r.Context(), person)
 	now, later, _ := s.Store.Waiting(r.Context(), person)
@@ -217,7 +227,8 @@ func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "The queue could not be read.")
 		return
 	}
-	// Everyone's line, in the order the worker takes it: a person's songs get their place in it.
+	// Everyone's line, in the order the worker takes it (the songs some kept list wants, as
+	// NextWaiting has them): a person's songs get their place in it.
 	all, _ := s.Store.SongsOf(r.Context(), "", []string{store.Waiting}, 100000)
 	sort.SliceStable(all, func(i, j int) bool {
 		if !all[i].NextTry.Equal(all[j].NextTry) {
@@ -252,6 +263,8 @@ func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Slice(line, func(i, j int) bool { return line[i].Position < line[j].Position })
 	sort.Slice(later, func(i, j int) bool { return later[i].NextTry.Before(later[j].NextTry) })
+	// Recent are the songs brought in that kept lists still want, like everything on the page:
+	// a song of a list no longer kept leaves it, while its file stays in the library.
 	recent, _ := s.Store.SongsOf(r.Context(), who, []string{store.Done}, 30)
 	pace := s.Engine.Pace()
 	var lastETA string
@@ -261,6 +274,6 @@ func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 	s.page(w, r, http.StatusOK, "queue.html", "Queue", "queue", map[string]any{
 		"Admin": person.Admin, "All": who == "", "Review": review, "Line": line, "Later": later, "Failed": failed,
 		"Skipped": skipped, "Recent": recent, "Fetching": s.fetching(r), "ProxyUp": s.Engine.ProxyUp.Load(),
-		"PerHour": int(time.Hour / pace), "Everyone": n, "LastETA": lastETA,
+		"PerHour": int(time.Hour / pace), "Everyone": n, "LastETA": lastETA, "Activity": s.activity(r),
 	})
 }

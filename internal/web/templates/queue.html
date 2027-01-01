@@ -4,6 +4,7 @@
     <h1>Queue{{if .All}} <span class="badge">everyone's</span>{{end}}</h1>
     <p class="muted">spool fetches one song at a time for everyone, about {{.PerHour}} an hour: a pause between songs keeps
       YouTube from blocking the home connection. {{if .Everyone}}{{songs .Everyone}} in line{{with .LastETA}}; your last should be in Navidrome in {{.}}{{end}}.{{else}}Nothing is in line.{{end}}</p>
+    <p class="small"><strong>spool now:</strong> <span data-live-activity>{{.Activity}}</span></p>
   </div>
   {{if .Admin}}<div class="actions">{{if .All}}<a class="button secondary" href="/queue">Only mine</a>{{else}}<a class="button secondary" href="/queue?all=1">Everyone's</a>{{end}}</div>{{end}}
 </div>
@@ -48,7 +49,8 @@
 
 <section class="panel" id="line" aria-labelledby="h-line">
   <div class="panel-head"><h2 id="h-line">In line <span class="badge waiting">{{len .Line}}</span></h2></div>
-  <p class="muted">Their turn comes in this order; the number is the place in everyone's line.</p>
+  <p class="muted">Their turn comes in this order; the number is the place in everyone's line. Only songs of kept lists are
+    in line: a list whose Keep switch is off takes its songs out (their files stay).</p>
   {{if .Line}}<div class="table-wrap"><table class="stack">
     <caption class="visually-hidden">Songs in line</caption>
     <thead><tr><th scope="col">Place</th><th scope="col">Song</th><th scope="col">Length</th></tr></thead>
@@ -95,6 +97,7 @@
 
 <section class="panel" id="recent" aria-labelledby="h-recent">
   <div class="panel-head"><h2 id="h-recent">Recently brought in</h2></div>
+  <p class="muted">The newest songs of kept lists that came into Navidrome.</p>
   {{if .Recent}}<div class="table-wrap"><table class="stack">
     <caption class="visually-hidden">Songs recently brought in</caption>
     <thead><tr><th scope="col">Song</th><th scope="col">When</th><th scope="col">From</th></tr></thead>

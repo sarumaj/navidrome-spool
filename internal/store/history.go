@@ -120,9 +120,10 @@ func (s *Store) SaveCopy(ctx context.Context, c Copy) error {
 	return err
 }
 
-// Wanters are the people whose lists want the song.
+// Wanters are the people whose kept lists want the song.
 func (s *Store) Wanters(ctx context.Context, song int64) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT person FROM wants WHERE song = ? ORDER BY person`, song)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT person FROM wants JOIN picks USING (person, provider, list)
+		WHERE song = ? ORDER BY person`, song)
 	if err != nil {
 		return nil, err
 	}

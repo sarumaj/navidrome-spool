@@ -35,6 +35,8 @@ func (e *Engine) worker(ctx context.Context) {
 	for ctx.Err() == nil {
 		song, err := e.Store.NextWaiting(ctx)
 		if errors.Is(err, store.ErrNotFound) {
+			next, _, _ := e.Store.NextDue(ctx)
+			e.setActivity(Activity{State: Idle, Until: next})
 			select {
 			case <-ctx.Done():
 				return
@@ -54,10 +56,11 @@ func (e *Engine) worker(ctx context.Context) {
 			continue
 		}
 		done++
-		pause := time.Duration(e.Config.Queue.Pause)
+		pause, chunk := time.Duration(e.Config.Queue.Pause), false
 		if e.Config.Queue.Chunk > 0 && done%e.Config.Queue.Chunk == 0 {
-			pause = time.Duration(e.Config.Queue.ChunkPause)
+			pause, chunk = time.Duration(e.Config.Queue.ChunkPause), true
 		}
+		e.setActivity(Activity{State: Pausing, Until: e.now().Add(pause), Chunk: chunk})
 		_ = e.sleep(ctx, pause)
 	}
 }
@@ -75,6 +78,8 @@ func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 		if err := e.Store.UpdateSong(ctx, song); err != nil {
 			e.log().Error("save", "error", err)
 		}
+		e.logOnce(fmt.Sprintf("nobody/%d", song.ID), "skipped: no kept list of a configured person wants it",
+			"song", song.ID, "title", song.Track.Title)
 		return false
 	}
 	log := e.log().With("song", song.ID, "title", song.Track.Title)
@@ -83,8 +88,12 @@ func (e *Engine) Fetch(ctx context.Context, song store.Song) bool {
 		song.NextTry = e.now().Add(time.Hour)
 		song.LastError = "waiting for " + owner.Name + "'s confirmation on the library page"
 		_ = e.Store.UpdateSong(ctx, song)
+		e.logOnce("agree/"+owner.Name, "skipped: waiting for the person's confirmation on the library page",
+			"person", owner.Name, "song", song.ID)
 		return false
 	}
+	e.forget("agree/" + owner.Name)
+	e.forget(fmt.Sprintf("nobody/%d", song.ID))
 	e.setCurrent(&song, "searching")
 	// What the provider left out (an album, a length, an ISRC), from MusicBrainz, before the
 	// search: it scores better and files better.
